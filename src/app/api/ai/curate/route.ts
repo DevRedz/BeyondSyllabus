@@ -63,6 +63,8 @@ export async function POST(request: NextRequest) {
     typeof payload.model === "string" && payload.model.length <= 80
       ? payload.model
       : "unknown";
+  const projectTitle = typeof payload.projectTitle === "string" ? payload.projectTitle.trim() : "";
+  const bulletEvidence = typeof payload.bulletEvidence === "string" ? payload.bulletEvidence : "";
   const selectedSkills = Array.isArray(payload.skills) ? payload.skills : [];
   const selectedBullets = Array.isArray(payload.bullets)
     ? payload.bullets.filter(
@@ -81,6 +83,9 @@ export async function POST(request: NextRequest) {
   const targetRoleError = targetRole ? getTargetRoleError(targetRole) : "";
   if (targetRoleError) {
     return NextResponse.json({ error: targetRoleError }, { status: 400 });
+  }
+  if (projectTitle.length > 160 || bulletEvidence.length > 4000) {
+    return NextResponse.json({ error: "Project details are too long." }, { status: 400 });
   }
   const storedTargetRole = targetRole || "General software role";
   if (
@@ -176,8 +181,11 @@ export async function POST(request: NextRequest) {
     ...selectedBullets.map((bullet) => ({
       itemType: "resume_bullet" as const,
       text: bullet.trim(),
-      category: null,
-      evidence: null,
+      category: projectTitle || null,
+      // Private contribution notes support the user's own saved draft. When
+      // the user shares bullets publicly, expose the bullet and project title
+      // only; never publish their private confirmation notes.
+      evidence: !shareSelectedItems && bulletEvidence ? bulletEvidence : null,
     })),
   ];
 
@@ -213,7 +221,25 @@ export async function POST(request: NextRequest) {
         ),
     )
     .map((item) => item.id);
+  const previouslySavedBulletIds = (existingGenerations ?? [])
+    .filter(
+      (item) => item.item_type === "resume_bullet" &&
+        typeof item.generated_text === "string" &&
+        selectedItemKeys.has(
+          `${item.item_type}|${item.category ?? ""}|${item.generated_text.trim().toLowerCase()}`,
+        ),
+    )
+    .map((item) => item.id);
 
+  if (shareSelectedItems && previouslySavedBulletIds.length) {
+    const { error } = await admin
+      .from("ai_generations")
+      .update({ evidence: null })
+      .in("id", previouslySavedBulletIds);
+    if (error) {
+      return NextResponse.json({ error: `Could not remove private project notes before sharing: ${error.message}` }, { status: 500 });
+    }
+  }
   if (shareSelectedItems && previouslySavedIds.length) {
     const { error } = await admin
       .from("ai_generations")
@@ -238,7 +264,9 @@ export async function POST(request: NextRequest) {
         course_id: courseId,
         offering_id: offeringId,
         target_role: storedTargetRole,
-        prompt: `User-curated syllabus analysis for ${course.course_code} ${course.title}`,
+        prompt: item.itemType === "resume_bullet" && projectTitle
+          ? `User-confirmed project draft: ${projectTitle}`
+          : `User-curated syllabus analysis for ${course.course_code} ${course.title}`,
         item_type: item.itemType,
         generated_text: item.text,
         category: item.category,

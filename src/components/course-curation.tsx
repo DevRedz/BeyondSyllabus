@@ -18,6 +18,11 @@ import {
   getOfferingYearError,
   MIN_OFFERING_YEAR,
 } from "../lib/offering-year";
+import ProjectConfirmationWizard, {
+  type AssignmentStatus,
+  type PreparedAssignment,
+} from "./project-confirmation-wizard";
+import ReviewQueue, { type Analysis, type ReviewTab } from "./review-queue";
 
 type Course = {
   id: string;
@@ -33,23 +38,6 @@ type CourseOffering = {
   has_syllabus: boolean;
 };
 
-type Skill = {
-  name: string;
-  evidence: string;
-};
-
-type SkillCategory = {
-  category: string;
-  skills: Skill[];
-};
-
-type Analysis = {
-  course_name: string;
-  source_readable: boolean;
-  skillsets: SkillCategory[];
-  resume_bullets: string[];
-};
-
 type Props = {
   courses: Course[];
   isSignedIn: boolean;
@@ -63,8 +51,6 @@ type Props = {
   } | null;
   initialCourseCompleted?: boolean;
 };
-
-type Tab = "skills" | "bullets";
 
 function skillKey(category: string, name: string) {
   return `${category}\u0000${name}`;
@@ -99,6 +85,7 @@ export default function CourseCuration({
     initialOffering?.professors ?? [],
   );
   const [selectedSection, setSelectedSection] = useState(initialOffering?.section ?? "");
+  const [isOfferingExpanded, setIsOfferingExpanded] = useState(false);
   const [hasSavedHistoryContext, setHasSavedHistoryContext] = useState(Boolean(initialOffering));
   const [selectedOfferingId, setSelectedOfferingId] = useState(initialOffering?.id ?? "");
   const [professorQuery, setProfessorQuery] = useState("");
@@ -110,9 +97,19 @@ export default function CourseCuration({
   const [offeringError, setOfferingError] = useState("");
   const [targetRole, setTargetRole] = useState("");
   const [syllabusFile, setSyllabusFile] = useState<File | null>(null);
+  const [assignmentFile, setAssignmentFile] = useState<File | null>(null);
+  const [preparedAssignment, setPreparedAssignment] = useState<PreparedAssignment | null>(null);
+  const [assignmentStep, setAssignmentStep] = useState(0);
+  const [assignmentStatus, setAssignmentStatus] = useState<AssignmentStatus>("");
+  const [selectedRequirements, setSelectedRequirements] = useState<Set<string>>(new Set());
+  const [selectedOptionalRequirements, setSelectedOptionalRequirements] = useState<Set<number>>(new Set());
+  const [selectedTechnologies, setSelectedTechnologies] = useState<Set<string>>(new Set());
+  const [personalContribution, setPersonalContribution] = useState("");
+  const [resultsOrChallenges, setResultsOrChallenges] = useState("");
+  const [isPreparingAssignment, setIsPreparingAssignment] = useState(false);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [model, setModel] = useState("");
-  const [activeTab, setActiveTab] = useState<Tab>("skills");
+  const [activeTab, setActiveTab] = useState<ReviewTab>("skills");
   const [selectedSkills, setSelectedSkills] = useState<Set<string>>(new Set());
   const [selectedBullets, setSelectedBullets] = useState<Set<number>>(new Set());
   const [shareSelectedItems, setShareSelectedItems] = useState(false);
@@ -181,6 +178,26 @@ export default function CourseCuration({
     selectedOfferingMatches[0];
   const matchingSyllabusExists = selectedOfferingMatches.some(
     (offering) => offering.has_syllabus,
+  );
+  const missingProjectContribution = Boolean(
+    preparedAssignment && assignmentStatus !== "not_completed" &&
+    selectedRequirements.size === 0 && selectedOptionalRequirements.size === 0 &&
+    !personalContribution.trim(),
+  );
+  const wizardGenerateHint = !isSignedIn
+    ? ""
+    : targetRoleError
+      ? targetRoleError
+      : offeringYearError
+        ? offeringYearError
+        : hasPartialOfferingSelection
+          ? "Complete or clear the course section details above."
+          : missingProjectContribution
+            ? "Select a task or describe your contribution to create project bullets."
+            : "";
+  const canGenerateProjectDraft = Boolean(
+    isSignedIn && !targetRoleError && !offeringYearError && !hasPartialOfferingSelection &&
+    !missingProjectContribution,
   );
 
   useEffect(() => {
@@ -273,6 +290,17 @@ export default function CourseCuration({
     setSuccessMessage("");
   }
 
+  function resetAssignment() {
+    setPreparedAssignment(null);
+    setAssignmentStep(0);
+    setAssignmentStatus("");
+    setSelectedRequirements(new Set());
+    setSelectedOptionalRequirements(new Set());
+    setSelectedTechnologies(new Set());
+    setPersonalContribution("");
+    setResultsOrChallenges("");
+  }
+
   function chooseCourse(course: Course) {
     setSelectedCourse(course);
     setHasCompletedCourse(false);
@@ -282,8 +310,11 @@ export default function CourseCuration({
     setSelectedSection("");
     setHasSavedHistoryContext(false);
     setSelectedOfferingId("");
+    setIsOfferingExpanded(false);
     setProfessorQuery("");
     setCourseSearch("");
+    setAssignmentFile(null);
+    resetAssignment();
     resetAnalysis();
   }
 
@@ -296,7 +327,10 @@ export default function CourseCuration({
     setSelectedSection("");
     setHasSavedHistoryContext(false);
     setSelectedOfferingId("");
+    setIsOfferingExpanded(false);
     setProfessorQuery("");
+    setAssignmentFile(null);
+    resetAssignment();
     resetAnalysis();
   }
 
@@ -362,6 +396,56 @@ export default function CourseCuration({
     setErrorMessage("");
   }
 
+  function handleAssignmentChange(event: ChangeEvent<HTMLInputElement>) {
+    setAssignmentFile(event.target.files?.[0] ?? null);
+    resetAssignment();
+    resetAnalysis();
+    setErrorMessage("");
+  }
+
+  async function prepareAssignment() {
+    if (!selectedCourse || !assignmentFile) {
+      setErrorMessage("Choose a course and an assignment file first.");
+      return;
+    }
+    setIsPreparingAssignment(true);
+    setErrorMessage("");
+    try {
+      const formData = new FormData();
+      formData.set("courseId", selectedCourse.id);
+      formData.set("assignment", assignmentFile);
+      const response = await fetch("/api/ai/assignment/prepare", { method: "POST", body: formData });
+      const result = await response.json() as { assignment?: PreparedAssignment; error?: string };
+      if (!response.ok || !result.assignment) {
+        throw new Error(result.error ?? "Could not read this assignment.");
+      }
+      setPreparedAssignment(result.assignment);
+      setAssignmentStep(0);
+      setAssignmentStatus("");
+      setSelectedRequirements(new Set());
+      setSelectedOptionalRequirements(new Set());
+      setSelectedTechnologies(new Set());
+      setPersonalContribution("");
+      setResultsOrChallenges("");
+      setSuccessMessage("Assignment tasks extracted. Confirm only what you personally completed.");
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Could not read this assignment.");
+    } finally {
+      setIsPreparingAssignment(false);
+    }
+  }
+
+  function handleAssignmentStatusChange(status: AssignmentStatus) {
+    setAssignmentStatus(status);
+    if (status === "not_completed") {
+      setSelectedRequirements(new Set());
+      setSelectedOptionalRequirements(new Set());
+      setSelectedTechnologies(new Set());
+      setPersonalContribution("");
+      setResultsOrChallenges("");
+    }
+  }
+
   async function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage("");
@@ -386,6 +470,22 @@ export default function CourseCuration({
       setErrorMessage("Choose a year, semester, and professor, or clear all three.");
       return;
     }
+    if (assignmentFile && !preparedAssignment) {
+      await prepareAssignment();
+      return;
+    }
+    if (preparedAssignment && !assignmentStatus) {
+      setErrorMessage("Choose the assignment completion status first.");
+      return;
+    }
+    if (
+      preparedAssignment && assignmentStatus !== "not_completed" &&
+      selectedRequirements.size === 0 && selectedOptionalRequirements.size === 0 &&
+      !personalContribution.trim()
+    ) {
+      setErrorMessage("Confirm at least one task or describe your personal contribution before generating project bullets.");
+      return;
+    }
     setIsGenerating(true);
     try {
       const formData = new FormData();
@@ -394,6 +494,26 @@ export default function CourseCuration({
       if (selectedOfferingYear) formData.set("offeringYear", selectedOfferingYear);
       if (selectedOffering) formData.set("offeringId", selectedOffering.id);
       if (syllabusFile) formData.set("syllabus", syllabusFile);
+      if (preparedAssignment) {
+        const confirmedRequirements = [
+          ...preparedAssignment.requirements.filter((item) => selectedRequirements.has(item.id)),
+          ...preparedAssignment.optionalRequirements
+            .map((description, index) => ({ description, index }))
+            .filter(({ index }) => selectedOptionalRequirements.has(index))
+            .map(({ description, index }) => ({
+              id: `optional-${index + 1}`,
+              description,
+              evidence: "Optional task selected by the student.",
+            })),
+        ];
+        formData.set("assignmentTitle", preparedAssignment.title);
+        formData.set("assignmentStatus", assignmentStatus);
+        formData.set("confirmedRequirements", JSON.stringify(confirmedRequirements));
+        formData.set("selectedTechnologies", JSON.stringify(Array.from(selectedTechnologies)));
+        formData.set("providedComponents", JSON.stringify(preparedAssignment.providedComponents));
+        formData.set("personalContribution", personalContribution.trim());
+        formData.set("resultsOrChallenges", resultsOrChallenges.trim());
+      }
       const normalizedTargetRole = normalizeTargetRole(targetRole);
       if (normalizedTargetRole) formData.set("targetRole", normalizedTargetRole);
       const response = await fetch("/api/ai/extract", {
@@ -470,6 +590,21 @@ export default function CourseCuration({
       const bullets = Array.from(selectedBullets)
         .sort((left, right) => left - right)
         .map((index) => analysis.resume_bullets[index]);
+      const bulletEvidence = preparedAssignment
+        ? JSON.stringify({
+            status: assignmentStatus,
+            confirmedRequirements: [
+              ...preparedAssignment.requirements.filter((item) => selectedRequirements.has(item.id)),
+              ...preparedAssignment.optionalRequirements
+                .map((description, index) => ({ description, index }))
+                .filter(({ index }) => selectedOptionalRequirements.has(index))
+                .map(({ description }) => ({ description, evidence: "Optional task selected by the student." })),
+            ],
+            technologiesUsed: Array.from(selectedTechnologies),
+            personalContribution: personalContribution.trim(),
+            resultsOrChallenges: resultsOrChallenges.trim(),
+          })
+        : "";
       const response = await fetch("/api/ai/curate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -480,6 +615,8 @@ export default function CourseCuration({
           model,
           skills,
           bullets,
+          projectTitle: preparedAssignment?.title ?? "",
+          bulletEvidence,
           shareSelectedItems,
         }),
       });
@@ -505,11 +642,10 @@ export default function CourseCuration({
     <div className="curation-layout">
       <section className="curation-controls" aria-labelledby="curation-title">
         <div className="curation-intro">
-          <p className="eyebrow">Syllabus to portfolio</p>
-          <h1 id="curation-title">Keep what you can stand behind.</h1>
+          <p className="eyebrow">Coursework to resume</p>
+          <h1 id="curation-title">Turn class work into your story.</h1>
           <p className="curation-description">
-            Generate a short draft from the course description or a syllabus, then
-            choose only the skills and statements that reflect your experience.
+            Start with a course. We’ll suggest skills and help shape project details into a draft you can stand behind.
           </p>
         </div>
 
@@ -574,6 +710,17 @@ export default function CourseCuration({
           ) : null}
 
           {selectedCourse ? (
+            <details
+              className="context-disclosure"
+              open={isOfferingExpanded}
+              onToggle={(event) => setIsOfferingExpanded(event.currentTarget.open)}
+            >
+            <summary>
+              <span>Course section</span>
+              <small>{selectedOfferingYear && selectedOfferingSemester
+                ? `${selectedOfferingSemester} ${selectedOfferingYear}${selectedSection ? ` · Section ${selectedSection}` : ""}${selectedProfessors.length ? ` · ${selectedProfessors.join(", ")}` : ""}`
+                : "Optional · add term, section, or professor"}</small>
+            </summary>
             <fieldset className="offering-selection">
               <legend>Course offering (optional)</legend>
               {hasSavedHistoryContext ? (
@@ -729,7 +876,7 @@ export default function CourseCuration({
                       : "Syllabus on file for this offering."
                     : syllabusFile
                       ? "No syllabus is on file for this offering. Your uploaded PDF will be used for this draft."
-                      : "You should provide your syllabus below. Otherwise, the draft will be generated solely from the general course description, which is generic across offerings."}
+                      : "A syllabus can add section-specific context. For project bullets, upload assignment instructions and confirm what you personally completed."}
                 </p>
               ) : hasCompleteOfferingSelection && selectedOfferingMatches.length === 0 ? (
                 <p
@@ -738,7 +885,7 @@ export default function CourseCuration({
                 >
                   {syllabusFile
                     ? "This offering is not in the program database. Your uploaded syllabus will be used for this draft."
-                    : "You should provide your syllabus below. Otherwise, the draft will be generated solely from the general course description, which is generic across offerings."}
+                    : "A syllabus can add section-specific context. For project bullets, upload assignment instructions and confirm what you personally completed."}
                 </p>
               ) : hasCompleteOfferingSelection ? (
                 <p className="field-hint error-text" role="alert">
@@ -754,185 +901,117 @@ export default function CourseCuration({
                 </p>
               )}
             </fieldset>
+            </details>
           ) : null}
 
-          <div className="form-field">
-            <label htmlFor="target-role">Target role (optional)</label>
+          <div className="form-field assignment-upload-field">
+            <label htmlFor="assignment-file">Assignment, lab, or project (optional)</label>
             <input
-              id="target-role"
-              maxLength={MAX_TARGET_ROLE_LENGTH}
-              value={targetRole}
-              onChange={(event) => setTargetRole(event.target.value)}
-              placeholder="e.g. Product designer"
-              aria-invalid={Boolean(targetRoleError)}
-              aria-describedby="target-role-hint"
-            />
-            <p
-              id="target-role-hint"
-              className={`field-hint${targetRoleError ? " error-text" : ""}`}
-              role={targetRoleError ? "alert" : undefined}
-            >
-              {targetRoleError || "Add a role to tailor the draft, or leave blank for a general draft."}
-            </p>
-          </div>
-
-          <div className="form-field">
-            <label htmlFor="syllabus-pdf">Syllabus PDF (optional)</label>
-            <input
-              id="syllabus-pdf"
+              id="assignment-file"
               type="file"
-              accept="application/pdf,.pdf"
-              onChange={handleSyllabusChange}
+              accept="application/pdf,.pdf,text/plain,.txt,text/markdown,.md,.markdown"
+              onChange={handleAssignmentChange}
             />
             <p className="field-hint">
-              PDF only, maximum 4 MB. Without a PDF, the course catalog description is used.
+              Add instructions so we can identify project tasks. PDF, text, or Markdown · up to 4 MB. Files are sent to AI for task extraction, not stored by Beyond Syllabus, or shared with the community.
             </p>
           </div>
 
-          {!isSignedIn ? (
-            <p className="field-hint auth-required">
-              Sign in with Google to analyze and save selected results.
-            </p>
+          {preparedAssignment ? (
+            <ProjectConfirmationWizard
+              assignment={preparedAssignment}
+              currentStep={assignmentStep}
+              onStepChange={setAssignmentStep}
+              status={assignmentStatus}
+              onStatusChange={handleAssignmentStatusChange}
+              selectedRequirements={selectedRequirements}
+              setSelectedRequirements={setSelectedRequirements}
+              selectedOptionalRequirements={selectedOptionalRequirements}
+              setSelectedOptionalRequirements={setSelectedOptionalRequirements}
+              selectedTechnologies={selectedTechnologies}
+              setSelectedTechnologies={setSelectedTechnologies}
+              personalContribution={personalContribution}
+              setPersonalContribution={setPersonalContribution}
+              resultsOrChallenges={resultsOrChallenges}
+              setResultsOrChallenges={setResultsOrChallenges}
+              isGenerating={isGenerating}
+              canGenerate={canGenerateProjectDraft}
+              generateHint={wizardGenerateHint}
+            />
           ) : null}
-          <button
-            className="primary-action"
-            type="submit"
-            disabled={
-              !isSignedIn ||
-              !selectedCourse ||
-              hasPartialOfferingSelection ||
-              Boolean(targetRoleError) ||
-              Boolean(offeringYearError) ||
-              isGenerating
-            }
-          >
-            {isGenerating ? "Generating draft..." : "Generate a short draft"}
-          </button>
+
+          <details className="context-disclosure extra-context-details">
+            <summary>
+              <span>More context</span>
+              <small>Target role or syllabus</small>
+            </summary>
+            <div className="extra-context-fields">
+              <div className="form-field">
+                <label htmlFor="target-role">Target role <span className="optional-label">Optional</span></label>
+                <input
+                  id="target-role"
+                  maxLength={MAX_TARGET_ROLE_LENGTH}
+                  value={targetRole}
+                  onChange={(event) => setTargetRole(event.target.value)}
+                  placeholder="e.g. Product designer"
+                  aria-invalid={Boolean(targetRoleError)}
+                  aria-describedby="target-role-hint"
+                />
+                <p id="target-role-hint" className={`field-hint${targetRoleError ? " error-text" : ""}`} role={targetRoleError ? "alert" : undefined}>
+                  {targetRoleError || "Tailor skill suggestions to a role you’re pursuing."}
+                </p>
+              </div>
+              <div className="form-field">
+                <label htmlFor="syllabus-pdf">Syllabus PDF <span className="optional-label">Optional</span></label>
+                <input id="syllabus-pdf" type="file" accept="application/pdf,.pdf" onChange={handleSyllabusChange} />
+                <p className="field-hint">PDF only, up to 4 MB. Without one, we use the course description.</p>
+              </div>
+            </div>
+          </details>
+
+          {!isSignedIn ? <p className="field-hint auth-required">Sign in with Google to create and save your draft.</p> : null}
+          {!preparedAssignment ? (
+            <div className="curation-submit-area">
+              {(targetRoleError || offeringYearError || hasPartialOfferingSelection) ? (
+                <p className="field-hint error-text" role="alert">
+                  {targetRoleError || offeringYearError || "Complete or clear the course section details above."}
+                </p>
+              ) : null}
+              <button
+                className="primary-action"
+                type="submit"
+                disabled={!isSignedIn || !selectedCourse || hasPartialOfferingSelection || Boolean(targetRoleError) || Boolean(offeringYearError) || isGenerating || isPreparingAssignment}
+              >
+                {isPreparingAssignment ? "Reading your assignment…" : isGenerating ? "Creating your draft…" : assignmentFile ? "Read assignment & continue" : "Generate skill suggestions"}
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          ) : null}
         </form>
       </section>
 
-      <section className="curation-results" aria-label="Generated results">
-        {errorMessage ? (
-          <div className="message error" role="alert">{errorMessage}</div>
-        ) : null}
-        {successMessage ? (
-          <div className="message success" role="status">{successMessage}</div>
-        ) : null}
-
-        {!analysis ? (
-          <div className="empty-preview">
-            <span className="empty-preview-index">01</span>
-            <h2>Your review queue</h2>
-            <p>Choose a course to generate a draft from its catalog description, or add a syllabus for more detail.</p>
-            <div className="limit-note">
-              <span>Up to 3 skill categories</span>
-              <span>4 skills per category</span>
-              <span>Up to 5 resume bullets</span>
-            </div>
-          </div>
-        ) : (
-          <>
-            <div className="review-heading">
-              <div>
-                <p className="eyebrow">Review draft</p>
-                <h2>{analysis.course_name || selectedCourse?.title}</h2>
-              </div>
-              <span className="selection-count">{selectedCount} selected</span>
-            </div>
-
-            <div className="review-tabs" role="tablist" aria-label="Generated content">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "skills"}
-                className={activeTab === "skills" ? "active" : ""}
-                onClick={() => setActiveTab("skills")}
-              >
-                Skills <span>{skillCount}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "bullets"}
-                className={activeTab === "bullets" ? "active" : ""}
-                onClick={() => setActiveTab("bullets")}
-              >
-                Resume bullets <span>{analysis.resume_bullets.length}</span>
-              </button>
-            </div>
-
-            {activeTab === "skills" ? (
-              <div className="review-list" role="tabpanel">
-                {analysis.skillsets.length === 0 ? (
-                  <p className="message">No evidence-backed skills were found in this image.</p>
-                ) : (
-                  analysis.skillsets.map((category) => (
-                    <section className="skill-category" key={category.category}>
-                      <h3>{category.category.replace(/_/g, " ")}</h3>
-                      {category.skills.map((skill) => {
-                        const key = skillKey(category.category, skill.name);
-                        return (
-                          <label className="review-item skill-item" key={key}>
-                            <input
-                              type="checkbox"
-                              checked={selectedSkills.has(key)}
-                              onChange={() => toggleSkill(category.category, skill.name)}
-                            />
-                            <span className="review-item-copy">
-                              <strong>{skill.name}</strong>
-                              <span>{skill.evidence}</span>
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </section>
-                  ))
-                )}
-              </div>
-            ) : (
-              <div className="review-list" role="tabpanel">
-                {analysis.resume_bullets.length ? (
-                  analysis.resume_bullets.map((bullet, index) => (
-                    <label className="review-item bullet-item" key={`${index}-${bullet}`}>
-                      <input
-                        type="checkbox"
-                        checked={selectedBullets.has(index)}
-                        onChange={() => toggleBullet(index)}
-                      />
-                      <span className="review-item-copy">{bullet}</span>
-                    </label>
-                  ))
-                ) : (
-                  <p className="field-hint">
-                    This source did not provide enough specific project or assignment detail for resume bullets. Add a syllabus with project descriptions to get stronger suggestions.
-                  </p>
-                )}
-              </div>
-            )}
-
-            <label className="share-option">
-              <input
-                type="checkbox"
-                checked={shareSelectedItems}
-                onChange={(event) => setShareSelectedItems(event.target.checked)}
-              />
-              <span>Share selected skills and bullets publicly for community voting</span>
-            </label>
-
-            <div className="save-row">
-              <span>Nothing is saved until you select it.</span>
-              <button
-                className="primary-action"
-                type="button"
-                disabled={!isSignedIn || selectedCount === 0 || Boolean(targetRoleError) || isSaving}
-                onClick={saveSelection}
-              >
-                {isSaving ? "Saving..." : "Save selected"}
-              </button>
-            </div>
-          </>
-        )}
-      </section>
+      <ReviewQueue
+        analysis={analysis}
+        selectedCourseTitle={selectedCourse?.title ?? "Your course"}
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        selectedCount={selectedCount}
+        skillCount={skillCount}
+        selectedSkills={selectedSkills}
+        selectedBullets={selectedBullets}
+        skillKey={skillKey}
+        toggleSkill={toggleSkill}
+        toggleBullet={toggleBullet}
+        shareSelectedItems={shareSelectedItems}
+        setShareSelectedItems={setShareSelectedItems}
+        isSignedIn={isSignedIn}
+        isSaving={isSaving}
+        targetRoleError={targetRoleError}
+        onSave={saveSelection}
+        errorMessage={errorMessage}
+        successMessage={successMessage}
+        assignmentStatus={assignmentStatus}
+      />
     </div>
   );
 }

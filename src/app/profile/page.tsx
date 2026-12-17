@@ -31,10 +31,19 @@ type SavedItemRow = {
   item_type: string;
   generated_text: string | null;
   category: string | null;
+  evidence: string | null;
   target_role: string;
   is_public: boolean;
   created_at: string;
   courses: CourseRelation;
+};
+
+type ProjectEvidence = {
+  status: string;
+  confirmedRequirements: Array<{ description: string; evidence?: string }>;
+  technologiesUsed: string[];
+  personalContribution: string;
+  resultsOrChallenges: string;
 };
 
 type CourseHistoryRow = {
@@ -71,6 +80,35 @@ function getProfessorNames(value: unknown): string[] {
   const record = value as Record<string, unknown>;
   if (typeof record.name === "string") return [record.name];
   return Object.values(record).flatMap(getProfessorNames);
+}
+
+function getProjectEvidence(value: string | null): ProjectEvidence | null {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value) as Record<string, unknown>;
+    const confirmedRequirements = Array.isArray(parsed.confirmedRequirements)
+      ? parsed.confirmedRequirements.flatMap((item) => {
+          if (!item || typeof item !== "object") return [];
+          const row = item as Record<string, unknown>;
+          if (typeof row.description !== "string") return [];
+          return [{
+            description: row.description,
+            ...(typeof row.evidence === "string" ? { evidence: row.evidence } : {}),
+          }];
+        })
+      : [];
+    return {
+      status: typeof parsed.status === "string" ? parsed.status : "",
+      confirmedRequirements,
+      technologiesUsed: Array.isArray(parsed.technologiesUsed)
+        ? parsed.technologiesUsed.filter((item): item is string => typeof item === "string")
+        : [],
+      personalContribution: typeof parsed.personalContribution === "string" ? parsed.personalContribution : "",
+      resultsOrChallenges: typeof parsed.resultsOrChallenges === "string" ? parsed.resultsOrChallenges : "",
+    };
+  } catch {
+    return null;
+  }
 }
 
 function getDraftHref(courseId: string, historyId?: string) {
@@ -112,7 +150,7 @@ export default async function ProfilePage() {
       .order("created_at", { ascending: false }),
     admin
       .from("ai_generations")
-      .select("id, course_id, item_type, generated_text, category, target_role, is_public, created_at, courses!inner(course_code, title)")
+      .select("id, course_id, item_type, generated_text, category, evidence, target_role, is_public, created_at, courses!inner(course_code, title)")
       .eq("user_id", currentUser.id)
       .order("created_at", { ascending: false }),
     admin
@@ -308,17 +346,41 @@ export default async function ProfilePage() {
                       {courseBullets.length ? (
                         <ul className="dashboard-course-bullets">
                           {courseBullets.map((item) => (
-                            <li key={item.id}>
-                              <strong>{item.generated_text}</strong>
-                              <span className="dashboard-item-meta">Role: {item.target_role}</span>
-                              <ProfileDeleteButton
-                                kind="item"
-                                id={item.id}
-                                itemType="resume_bullet"
-                                isPublic={item.is_public}
-                                label={item.generated_text ?? "resume bullet"}
-                              />
-                            </li>
+                            (() => {
+                              const evidence = getProjectEvidence(item.evidence);
+                              return (
+                                <li key={item.id}>
+                                  {item.category ? <span className="dashboard-item-meta">{item.category}</span> : null}
+                                  <strong>{item.generated_text}</strong>
+                                  <span className="dashboard-item-meta">Role: {item.target_role}</span>
+                                  {evidence ? (
+                                    <details className="dashboard-bullet-evidence">
+                                      <summary>Your confirmed project details</summary>
+                                      {evidence.confirmedRequirements.length ? (
+                                        <ul>
+                                          {evidence.confirmedRequirements.map((claim, index) => (
+                                            <li key={`${item.id}-claim-${index}`}>
+                                              {claim.description}
+                                              {claim.evidence ? <small>Assignment: “{claim.evidence}”</small> : null}
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      ) : null}
+                                      {evidence.technologiesUsed.length ? <p>Technologies: {evidence.technologiesUsed.join(" · ")}</p> : null}
+                                      {evidence.personalContribution ? <p>Your contribution: {evidence.personalContribution}</p> : null}
+                                      {evidence.resultsOrChallenges ? <p>Results or challenges: {evidence.resultsOrChallenges}</p> : null}
+                                    </details>
+                                  ) : null}
+                                  <ProfileDeleteButton
+                                    kind="item"
+                                    id={item.id}
+                                    itemType="resume_bullet"
+                                    isPublic={item.is_public}
+                                    label={item.generated_text ?? "resume bullet"}
+                                  />
+                                </li>
+                              );
+                            })()
                           ))}
                         </ul>
                       ) : (

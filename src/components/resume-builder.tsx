@@ -12,6 +12,8 @@ export type ResumeItem = {
   itemType: "skill" | "resume_bullet";
   text: string;
   category: string | null;
+  evidence: string | null;
+  term: string | null;
   resumeSection: ResumeSection | null;
   resumePosition: number | null;
   createdAt: string;
@@ -36,16 +38,43 @@ function itemSection(item: ResumeItem): ResumeSection {
   return item.itemType === "skill" ? "skills" : "projects";
 }
 
+function projectTechnologies(evidence: string | null) {
+  if (!evidence) return [];
+  try {
+    const value = JSON.parse(evidence) as { technologiesUsed?: unknown };
+    return Array.isArray(value.technologiesUsed)
+      ? value.technologiesUsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 function projectGroups(items: ResumeItem[]) {
-  const groups = new Map<string, { courseCode: string; courseTitle: string; items: ResumeItem[] }>();
+  const groups = new Map<string, {
+    key: string;
+    courseCode: string;
+    courseTitle: string;
+    projectTitle: string | null;
+    term: string | null;
+    technologies: Set<string>;
+    items: ResumeItem[];
+  }>();
   for (const item of items) {
-    const group = groups.get(item.courseId) ?? {
+    const projectTitle = item.category?.trim() || null;
+    const key = `${item.courseId}|${projectTitle?.toLocaleLowerCase() ?? ""}|${item.term ?? ""}`;
+    const group = groups.get(key) ?? {
+      key,
       courseCode: item.courseCode,
       courseTitle: item.courseTitle,
+      projectTitle,
+      term: item.term,
+      technologies: new Set<string>(),
       items: [],
     };
+    projectTechnologies(item.evidence).forEach((technology) => group.technologies.add(technology));
     group.items.push(item);
-    groups.set(item.courseId, group);
+    groups.set(key, group);
   }
   return Array.from(groups.values());
 }
@@ -238,7 +267,9 @@ export default function ResumeBuilder({
       >
         <span className="resume-library-kind">{item.itemType === "skill" ? "Skill" : "Project bullet"}</span>
         <strong>{item.text}</strong>
-        <span className="resume-library-source">{item.courseCode} · {item.courseTitle}</span>
+        <span className="resume-library-source">
+          {item.category ? `${item.category} · ` : ""}{item.term ? `${item.term} · ` : ""}{item.courseCode} · {item.courseTitle}
+        </span>
         <button type="button" onClick={() => moveItem(item.id, destination)}>
           Add to {destination === "skills" ? "Skills" : "Projects"}
         </button>
@@ -350,8 +381,14 @@ export default function ResumeBuilder({
               {projects.length ? (
                 <div className="resume-project-groups">
                   {projectCourseGroups.map((group) => (
-                    <div className="resume-project-group" key={group.items[0]?.courseId}>
-                      <h4>{group.courseCode} · {group.courseTitle}</h4>
+                    <div className="resume-project-group" key={group.key}>
+                      <h4>{group.projectTitle ?? `${group.courseCode} · ${group.courseTitle}`}</h4>
+                      {group.projectTitle ? (
+                        <p>
+                          {group.term ? `${group.term} · ` : ""}{group.courseCode} · {group.courseTitle} · Course project
+                          {group.technologies.size ? ` · ${Array.from(group.technologies).join(" · ")}` : ""}
+                        </p>
+                      ) : null}
                       {group.items.map((item) => {
                         const index = projects.findIndex((project) => project.id === item.id);
                         return renderBlock(item, "projects", index);
