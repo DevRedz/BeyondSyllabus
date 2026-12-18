@@ -1,5 +1,10 @@
 "use client";
 
+import { useState } from "react";
+
+export const MAX_SKILL_LENGTH = 160;
+export const MAX_BULLET_LENGTH = 1200;
+
 export type Analysis = {
   course_name: string;
   source_readable: boolean;
@@ -33,7 +38,114 @@ type Props = {
   errorMessage: string;
   successMessage: string;
   assignmentStatus: string;
+  skillEdits: Record<string, string>;
+  bulletEdits: Record<number, string>;
+  onEditSkill: (category: string, name: string, text: string | null) => void;
+  onEditBullet: (index: number, text: string | null) => void;
 };
+
+type EditableTextProps = {
+  original: string;
+  edited: string | undefined;
+  maxLength: number;
+  multiline: boolean;
+  isEditing: boolean;
+  onStartEditing: () => void;
+  onStopEditing: () => void;
+  onChange: (text: string | null) => void;
+};
+
+function EditableText({
+  original,
+  edited,
+  maxLength,
+  multiline,
+  isEditing,
+  onStartEditing,
+  onStopEditing,
+  onChange,
+}: EditableTextProps) {
+  const [draft, setDraft] = useState(edited ?? original);
+
+  function finish() {
+    const text = draft.trim();
+    onChange(text && text !== original ? text : null);
+    if (!text) setDraft(original);
+    onStopEditing();
+  }
+
+  if (isEditing) {
+    return (
+      <div className="review-edit">
+        {multiline ? (
+          <textarea
+            aria-label="Edit wording"
+            value={draft}
+            maxLength={maxLength}
+            rows={3}
+            autoFocus
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) finish();
+              if (event.key === "Escape") onStopEditing();
+            }}
+          />
+        ) : (
+          <input
+            type="text"
+            aria-label="Edit wording"
+            value={draft}
+            maxLength={maxLength}
+            autoFocus
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                finish();
+              }
+              if (event.key === "Escape") onStopEditing();
+            }}
+          />
+        )}
+        <div className="review-edit-actions">
+          <button type="button" className="review-edit-done" onClick={finish}>Done</button>
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(edited ?? original);
+              onStopEditing();
+            }}
+          >
+            Cancel
+          </button>
+          <span>{draft.length}/{maxLength}</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="review-edit-actions">
+      <button type="button" onClick={onStartEditing}>
+        Edit wording
+      </button>
+      {edited !== undefined ? (
+        <>
+          <span className="review-edited-tag">Edited</span>
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(original);
+              onChange(null);
+            }}
+          >
+            Use AI wording
+          </button>
+        </>
+      ) : null}
+    </div>
+  );
+}
 
 export default function ReviewQueue({
   analysis,
@@ -56,7 +168,12 @@ export default function ReviewQueue({
   errorMessage,
   successMessage,
   assignmentStatus,
+  skillEdits,
+  bulletEdits,
+  onEditSkill,
+  onEditBullet,
 }: Props) {
+  const [editingKey, setEditingKey] = useState<string | null>(null);
   return (
     <section className="curation-results" aria-label="Generated results">
       {errorMessage ? <div className="message error" role="alert">{errorMessage}</div> : null}
@@ -103,13 +220,32 @@ export default function ReviewQueue({
               ) : analysis.skillsets.map((category) => (
                 <section className="skill-category" key={category.category}>
                   <h3>{category.category.replace(/_/g, " ")}</h3>
-                  {category.skills.map((skill) => {
+                  {category.skills.map((skill, skillIndex) => {
                     const key = skillKey(category.category, skill.name);
+                    const inputId = `review-skill-${category.category}-${skillIndex}`.replace(/\s+/g, "-");
+                    const edited = skillEdits[key];
                     return (
-                      <label className="review-item skill-item" key={key}>
-                        <input type="checkbox" checked={selectedSkills.has(key)} onChange={() => toggleSkill(category.category, skill.name)} />
-                        <span className="review-item-copy"><strong>{skill.name}</strong><span>{skill.evidence}</span></span>
-                      </label>
+                      <div className="review-item skill-item" key={key}>
+                        <input id={inputId} type="checkbox" checked={selectedSkills.has(key)} onChange={() => toggleSkill(category.category, skill.name)} />
+                        <div className="review-item-body">
+                          {editingKey === key ? null : (
+                            <label htmlFor={inputId} className="review-item-copy">
+                              <strong>{edited ?? skill.name}</strong>
+                              <span>{skill.evidence}</span>
+                            </label>
+                          )}
+                          <EditableText
+                            original={skill.name}
+                            edited={edited}
+                            maxLength={MAX_SKILL_LENGTH}
+                            multiline={false}
+                            isEditing={editingKey === key}
+                            onStartEditing={() => setEditingKey(key)}
+                            onStopEditing={() => setEditingKey(null)}
+                            onChange={(text) => onEditSkill(category.category, skill.name, text)}
+                          />
+                        </div>
+                      </div>
                     );
                   })}
                 </section>
@@ -118,12 +254,31 @@ export default function ReviewQueue({
           ) : (
             <div className="review-list" role="tabpanel">
               {analysis.resume_bullets.length ? (
-                analysis.resume_bullets.map((bullet, index) => (
-                  <label className="review-item bullet-item" key={`${index}-${bullet}`}>
-                    <input type="checkbox" checked={selectedBullets.has(index)} onChange={() => toggleBullet(index)} />
-                    <span className="review-item-copy">{bullet}</span>
-                  </label>
-                ))
+                analysis.resume_bullets.map((bullet, index) => {
+                  const key = `bullet-${index}`;
+                  const inputId = `review-bullet-${index}`;
+                  const edited = bulletEdits[index];
+                  return (
+                    <div className="review-item bullet-item" key={`${index}-${bullet}`}>
+                      <input id={inputId} type="checkbox" checked={selectedBullets.has(index)} onChange={() => toggleBullet(index)} />
+                      <div className="review-item-body">
+                        {editingKey === key ? null : (
+                          <label htmlFor={inputId} className="review-item-copy">{edited ?? bullet}</label>
+                        )}
+                        <EditableText
+                          original={bullet}
+                          edited={edited}
+                          maxLength={MAX_BULLET_LENGTH}
+                          multiline
+                          isEditing={editingKey === key}
+                          onStartEditing={() => setEditingKey(key)}
+                          onStopEditing={() => setEditingKey(null)}
+                          onChange={(text) => onEditBullet(index, text)}
+                        />
+                      </div>
+                    </div>
+                  );
+                })
               ) : (
                 <p className="review-empty-message">
                   {assignmentStatus === "not_completed"

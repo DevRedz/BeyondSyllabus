@@ -112,6 +112,8 @@ export default function CourseCuration({
   const [activeTab, setActiveTab] = useState<ReviewTab>("skills");
   const [selectedSkills, setSelectedSkills] = useState<Set<string>>(new Set());
   const [selectedBullets, setSelectedBullets] = useState<Set<number>>(new Set());
+  const [skillEdits, setSkillEdits] = useState<Record<string, string>>({});
+  const [bulletEdits, setBulletEdits] = useState<Record<number, string>>({});
   const [shareSelectedItems, setShareSelectedItems] = useState(false);
   const [hasCompletedCourse, setHasCompletedCourse] = useState(initialCourseCompleted);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -287,6 +289,8 @@ export default function CourseCuration({
     setAnalysis(null);
     setSelectedSkills(new Set());
     setSelectedBullets(new Set());
+    setSkillEdits({});
+    setBulletEdits({});
     setSuccessMessage("");
   }
 
@@ -537,6 +541,8 @@ export default function CourseCuration({
       setModel(result.model ?? "");
       setSelectedSkills(new Set());
       setSelectedBullets(new Set());
+      setSkillEdits({});
+      setBulletEdits({});
       setActiveTab("skills");
     } catch (error) {
       setErrorMessage(
@@ -566,6 +572,27 @@ export default function CourseCuration({
     });
   }
 
+  function editSkill(category: string, name: string, text: string | null) {
+    const key = skillKey(category, name);
+    setSkillEdits((current) => {
+      const next = { ...current };
+      if (text === null) delete next[key];
+      else next[key] = text;
+      return next;
+    });
+    if (text !== null) setSelectedSkills((current) => new Set(current).add(key));
+  }
+
+  function editBullet(index: number, text: string | null) {
+    setBulletEdits((current) => {
+      const next = { ...current };
+      if (text === null) delete next[index];
+      else next[index] = text;
+      return next;
+    });
+    if (text !== null) setSelectedBullets((current) => new Set(current).add(index));
+  }
+
   async function saveSelection() {
     if (!analysis || !selectedCourse || selectedCount === 0) return;
     if (targetRoleError) {
@@ -581,15 +608,23 @@ export default function CourseCuration({
           .filter((skill) =>
             selectedSkills.has(skillKey(category.category, skill.name)),
           )
-          .map((skill) => ({
-            category: category.category,
-            name: skill.name,
-            evidence: skill.evidence,
-          })),
+          .map((skill) => {
+            const edited = skillEdits[skillKey(category.category, skill.name)];
+            return {
+              category: category.category,
+              name: edited ?? skill.name,
+              evidence: skill.evidence,
+              ...(edited ? { originalName: skill.name } : {}),
+            };
+          }),
       );
-      const bullets = Array.from(selectedBullets)
-        .sort((left, right) => left - right)
-        .map((index) => analysis.resume_bullets[index]);
+      const selectedBulletIndexes = Array.from(selectedBullets).sort((left, right) => left - right);
+      const bullets = selectedBulletIndexes.map(
+        (index) => bulletEdits[index] ?? analysis.resume_bullets[index],
+      );
+      const bulletOriginals = selectedBulletIndexes.map((index) =>
+        bulletEdits[index] ? analysis.resume_bullets[index] : null,
+      );
       const bulletEvidence = preparedAssignment
         ? JSON.stringify({
             status: assignmentStatus,
@@ -615,6 +650,7 @@ export default function CourseCuration({
           model,
           skills,
           bullets,
+          bulletOriginals,
           projectTitle: preparedAssignment?.title ?? "",
           bulletEvidence,
           shareSelectedItems,
@@ -1011,6 +1047,10 @@ export default function CourseCuration({
         errorMessage={errorMessage}
         successMessage={successMessage}
         assignmentStatus={assignmentStatus}
+        skillEdits={skillEdits}
+        bulletEdits={bulletEdits}
+        onEditSkill={editSkill}
+        onEditBullet={editBullet}
       />
     </div>
   );

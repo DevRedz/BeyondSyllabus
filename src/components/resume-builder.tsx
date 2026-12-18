@@ -16,8 +16,11 @@ export type ResumeItem = {
   term: string | null;
   resumeSection: ResumeSection | null;
   resumePosition: number | null;
+  isPublic: boolean;
   createdAt: string;
 };
+
+const MAX_TEXT_LENGTH = { skill: 160, resume_bullet: 1200 } as const;
 
 type ResumeBuilderProps = {
   items: ResumeItem[];
@@ -79,6 +82,38 @@ function projectGroups(items: ResumeItem[]) {
   return Array.from(groups.values());
 }
 
+function skillLines(skills: ResumeItem[]) {
+  const categories = new Map<string, string[]>();
+  for (const skill of skills) {
+    const category = skill.category?.replace(/_/g, " ").trim() || "Skills";
+    categories.set(category, [...(categories.get(category) ?? []), skill.text]);
+  }
+  return Array.from(categories, ([category, names]) => `${category}: ${names.join(", ")}`);
+}
+
+function resumeAsText(name: string, email: string, skills: ResumeItem[], projects: ResumeItem[]) {
+  const lines = [name];
+  if (email) lines.push(email);
+  if (skills.length) lines.push("", "SKILLS", ...skillLines(skills));
+  if (projects.length) {
+    lines.push("", "PROJECTS");
+    projectGroups(projects).forEach((group, index) => {
+      if (index > 0) lines.push("");
+      lines.push(group.projectTitle ?? `${group.courseCode} · ${group.courseTitle}`);
+      if (group.projectTitle) {
+        lines.push([
+          group.term,
+          `${group.courseCode} · ${group.courseTitle}`,
+          "Course project",
+          ...Array.from(group.technologies),
+        ].filter(Boolean).join(" · "));
+      }
+      group.items.forEach((item) => lines.push(`• ${item.text}`));
+    });
+  }
+  return `${lines.join("\n")}\n`;
+}
+
 export default function ResumeBuilder({
   items: initialItems,
   isSignedIn,
@@ -93,6 +128,10 @@ export default function ResumeBuilder({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<ResumeSection | null>(null);
   const [actionMessage, setActionMessage] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [editError, setEditError] = useState("");
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const latestSnapshot = useRef(initialItems);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
 
@@ -176,6 +215,109 @@ export default function ResumeBuilder({
     persist(nextItems);
   }
 
+  function startEditing(item: ResumeItem) {
+    setEditingId(item.id);
+    setEditDraft(item.text);
+    setEditError("");
+  }
+
+  function cancelEditing() {
+    setEditingId(null);
+    setEditError("");
+  }
+
+  async function saveEdit(item: ResumeItem) {
+    const text = editDraft.trim();
+    if (!text) {
+      setEditError("The text can’t be empty.");
+      return;
+    }
+    if (text === item.text) {
+      cancelEditing();
+      return;
+    }
+    setIsSavingEdit(true);
+    setEditError("");
+    try {
+      const response = await fetch(`/api/profile/items/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { text?: string; error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Could not save your edit.");
+      const savedText = result.text ?? text;
+      setItems((current) => {
+        const next = current.map((entry) => (entry.id === item.id ? { ...entry, text: savedText } : entry));
+        latestSnapshot.current = next;
+        return next;
+      });
+      setEditingId(null);
+      setActionMessage("Edit saved.");
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : "Could not save your edit.");
+    } finally {
+      setIsSavingEdit(false);
+    }
+  }
+
+  async function copyText(text: string, successMessage: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setActionMessage(successMessage);
+    } catch {
+      setActionMessage("Your browser blocked copying. Select the text and copy it instead.");
+    }
+  }
+
+  function downloadText() {
+    const blob = new Blob([resumeAsText(displayName, email, skills, projects)], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "beyond-syllabus-resume.txt";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function renderEditor(item: ResumeItem) {
+    const maxLength = MAX_TEXT_LENGTH[item.itemType];
+    return (
+      <form
+        className="resume-edit-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void saveEdit(item);
+        }}
+      >
+        <textarea
+          aria-label={`Edit ${item.itemType === "skill" ? "skill" : "bullet point"}`}
+          value={editDraft}
+          maxLength={maxLength}
+          rows={item.itemType === "skill" ? 1 : 3}
+          autoFocus
+          onChange={(event) => setEditDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") cancelEditing();
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey || item.itemType === "skill")) {
+              event.preventDefault();
+              void saveEdit(item);
+            }
+          }}
+        />
+        {item.isPublic && item.itemType === "resume_bullet" ? (
+          <p className="resume-edit-note">This bullet is shared, so the community copy will show your new wording.</p>
+        ) : null}
+        {editError ? <p className="resume-edit-error" role="alert">{editError}</p> : null}
+        <div className="resume-edit-actions">
+          <button type="submit" disabled={isSavingEdit}>{isSavingEdit ? "Saving…" : "Save"}</button>
+          <button type="button" onClick={cancelEditing} disabled={isSavingEdit}>Cancel</button>
+          <span>{editDraft.length}/{maxLength}</span>
+        </div>
+      </form>
+    );
+  }
+
   function handleDrop(event: DragEvent, section: ResumeSection, beforeId?: string) {
     event.preventDefault();
     event.stopPropagation();
@@ -189,9 +331,9 @@ export default function ResumeBuilder({
     const sectionItems = orderedItems(items, section);
     return (
       <article
-        className={`resume-block resume-block-${item.itemType}${draggingId === item.id ? " is-dragging" : ""}`}
+        className={`resume-block resume-block-${item.itemType}${draggingId === item.id ? " is-dragging" : ""}${editingId === item.id ? " is-editing" : ""}`}
         key={item.id}
-        draggable
+        draggable={editingId !== item.id}
         tabIndex={0}
         title={item.itemType === "skill" ? `From ${item.courseCode} · ${item.courseTitle}` : undefined}
         onDragStart={(event) => {
@@ -207,12 +349,35 @@ export default function ResumeBuilder({
         onDrop={(event) => handleDrop(event, section, item.id)}
       >
         <span className="resume-block-grip" aria-hidden="true">⠿</span>
-        <div className="resume-block-copy">
-          <strong>{item.text}</strong>
-          {section === "skills" && item.category ? (
-            <span className="resume-block-category">{item.category}</span>
-          ) : null}
-        </div>
+        {editingId === item.id ? (
+          renderEditor(item)
+        ) : (
+          <div className="resume-block-copy">
+            <strong>{item.text}</strong>
+            {section === "skills" && item.category ? (
+              <span className="resume-block-category">{item.category.replace(/_/g, " ")}</span>
+            ) : null}
+          </div>
+        )}
+        <button
+          className="resume-block-action"
+          type="button"
+          onClick={() => startEditing(item)}
+          disabled={editingId === item.id}
+          aria-label={`Edit ${item.itemType === "skill" ? "skill" : "bullet point"}`}
+          title="Edit wording"
+        >
+          ✎
+        </button>
+        <button
+          className="resume-block-action"
+          type="button"
+          onClick={() => void copyText(item.text, "Copied to clipboard.")}
+          aria-label={`Copy ${item.itemType === "skill" ? "skill" : "bullet point"}`}
+          title="Copy text"
+        >
+          ⧉
+        </button>
         <button
           className="resume-block-move"
           type="button"
@@ -253,7 +418,7 @@ export default function ResumeBuilder({
       <article
         className={`resume-library-block resume-library-${item.itemType}${draggingId === item.id ? " is-dragging" : ""}`}
         key={item.id}
-        draggable
+        draggable={editingId !== item.id}
         tabIndex={0}
         onDragStart={(event) => {
           event.dataTransfer.effectAllowed = "move";
@@ -266,13 +431,19 @@ export default function ResumeBuilder({
         }}
       >
         <span className="resume-library-kind">{item.itemType === "skill" ? "Skill" : "Project bullet"}</span>
-        <strong>{item.text}</strong>
+        {editingId === item.id ? renderEditor(item) : <strong>{item.text}</strong>}
         <span className="resume-library-source">
           {item.category ? `${item.category} · ` : ""}{item.term ? `${item.term} · ` : ""}{item.courseCode} · {item.courseTitle}
         </span>
-        <button type="button" onClick={() => moveItem(item.id, destination)}>
-          Add to {destination === "skills" ? "Skills" : "Projects"}
-        </button>
+        {editingId === item.id ? null : (
+          <div className="resume-library-actions">
+            <button type="button" onClick={() => moveItem(item.id, destination)}>
+              Add to {destination === "skills" ? "Skills" : "Projects"}
+            </button>
+            <button type="button" onClick={() => startEditing(item)}>Edit</button>
+            <button type="button" onClick={() => void copyText(item.text, "Copied to clipboard.")}>Copy</button>
+          </div>
+        )}
       </article>
     );
   }
@@ -291,6 +462,22 @@ export default function ResumeBuilder({
           <span className={`resume-save-status is-${saveState}`} role="status" aria-live="polite">
             {saveMessage || (items.length ? `${items.length - libraryItems.length} placed` : "No saved blocks yet")}
           </span>
+          <button
+            className="resume-print-button"
+            type="button"
+            disabled={!skills.length && !projects.length}
+            onClick={() => void copyText(resumeAsText(displayName, email, skills, projects), "Resume copied as plain text. Paste it into your own resume.")}
+          >
+            Copy all as text
+          </button>
+          <button
+            className="resume-print-button"
+            type="button"
+            disabled={!skills.length && !projects.length}
+            onClick={downloadText}
+          >
+            Download .txt
+          </button>
           <button className="resume-print-button" type="button" onClick={() => window.print()}>
             Print / Save PDF
           </button>
@@ -301,6 +488,7 @@ export default function ResumeBuilder({
         <div className="message error" role="alert">Google sign-in could not be completed. Please try again.</div>
       ) : null}
       {loadError ? <div className="message error" role="alert">{loadError}</div> : null}
+      <p className="resume-action-message" role="status" aria-live="polite">{actionMessage}</p>
       {!isSignedIn ? (
         <div className="message resume-signin-message" role="status">
           Sign in to see your saved skills and resume bullets here.
@@ -324,7 +512,6 @@ export default function ResumeBuilder({
               {items.length ? "All your saved blocks are on the resume." : "Save skills and bullets from Course skills or Syllabus review to start building."}
             </div>
           )}
-          {actionMessage ? <p className="resume-action-message" role="status">{actionMessage}</p> : null}
         </aside>
 
         <div className="resume-canvas-wrap">

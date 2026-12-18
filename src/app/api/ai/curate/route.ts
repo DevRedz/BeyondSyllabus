@@ -7,6 +7,7 @@ type SelectedSkill = {
   category: string;
   name: string;
   evidence: string;
+  originalName?: string;
 };
 
 function isSelectedSkill(value: unknown): value is SelectedSkill {
@@ -20,7 +21,17 @@ function isSelectedSkill(value: unknown): value is SelectedSkill {
     skill.name.trim().length > 0 &&
     skill.name.length <= 160 &&
     typeof skill.evidence === "string" &&
-    skill.evidence.length <= 1000
+    skill.evidence.length <= 1000 &&
+    (skill.originalName === undefined ||
+      (typeof skill.originalName === "string" && skill.originalName.length <= 160))
+  );
+}
+
+function isMissingOriginalTextColumn(error: { code?: string; message?: string }) {
+  return (
+    error.code === "PGRST204" ||
+    error.code === "42703" ||
+    Boolean(error.message?.includes("original_text"))
   );
 }
 
@@ -66,12 +77,21 @@ export async function POST(request: NextRequest) {
   const projectTitle = typeof payload.projectTitle === "string" ? payload.projectTitle.trim() : "";
   const bulletEvidence = typeof payload.bulletEvidence === "string" ? payload.bulletEvidence : "";
   const selectedSkills = Array.isArray(payload.skills) ? payload.skills : [];
-  const selectedBullets = Array.isArray(payload.bullets)
-    ? payload.bullets.filter(
-        (bullet): bullet is string =>
-          typeof bullet === "string" && bullet.trim().length > 0 && bullet.length <= 1200,
-      )
+  const bulletOriginals = Array.isArray(payload.bulletOriginals) ? payload.bulletOriginals : [];
+  const selectedBulletEntries = Array.isArray(payload.bullets)
+    ? payload.bullets.flatMap((bullet: unknown, index: number) => {
+        if (typeof bullet !== "string" || !bullet.trim() || bullet.length > 1200) return [];
+        const original: unknown = bulletOriginals[index];
+        return [{
+          text: bullet,
+          originalText:
+            typeof original === "string" && original.trim() && original.length <= 1200
+              ? original.trim()
+              : null,
+        }];
+      })
     : [];
+  const selectedBullets = selectedBulletEntries.map((entry) => entry.text);
   const shareSelectedItems = payload.shareSelectedItems === true;
 
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(courseId)) {
@@ -177,10 +197,15 @@ export async function POST(request: NextRequest) {
       text: skill.name.trim(),
       category: skill.category.trim(),
       evidence: skill.evidence.trim() || null,
+      originalText:
+        skill.originalName?.trim() && skill.originalName.trim() !== skill.name.trim()
+          ? skill.originalName.trim()
+          : null,
     })),
-    ...selectedBullets.map((bullet) => ({
+    ...selectedBulletEntries.map(({ text: bullet, originalText }) => ({
       itemType: "resume_bullet" as const,
       text: bullet.trim(),
+      originalText: originalText && originalText !== bullet.trim() ? originalText : null,
       category: projectTitle || null,
       // Private contribution notes support the user's own saved draft. When
       // the user shares bullets publicly, expose the bullet and project title
@@ -258,8 +283,7 @@ export async function POST(request: NextRequest) {
   );
 
   if (itemsToInsert.length) {
-    const { error } = await admin.from("ai_generations").insert(
-      itemsToInsert.map((item) => ({
+    const rows = itemsToInsert.map((item) => ({
         user_id: user.id,
         course_id: courseId,
         offering_id: offeringId,
@@ -273,8 +297,16 @@ export async function POST(request: NextRequest) {
         evidence: item.evidence,
         model_name: model,
         is_public: shareSelectedItems,
-      })),
-    );
+        original_text: item.originalText,
+      }));
+    let { error } = await admin.from("ai_generations").insert(rows);
+    if (error && isMissingOriginalTextColumn(error)) {
+      // The original_text migration has not been applied yet. Save the
+      // student's wording without the AI original rather than failing.
+      ({ error } = await admin
+        .from("ai_generations")
+        .insert(rows.map(({ original_text: _unused, ...row }) => row)));
+    }
     if (error) {
       return NextResponse.json({ error: `Could not save selected items: ${error.message}` }, { status: 500 });
     }

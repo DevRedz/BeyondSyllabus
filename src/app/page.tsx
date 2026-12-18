@@ -30,6 +30,7 @@ type SavedItemRow = {
   evidence: string | null;
   resume_section: "skills" | "projects" | null;
   resume_position: number | null;
+  is_public: boolean | null;
   created_at: string;
   courses: CourseRelation;
   course_offerings: OfferingRelation;
@@ -77,7 +78,7 @@ export default async function ResumePage({
   if (currentUser) {
     const { data, error } = await getSupabase()
       .from("ai_generations")
-      .select("id, course_id, item_type, generated_text, category, evidence, resume_section, resume_position, created_at, courses!inner(course_code, title), course_offerings(year, semester)")
+      .select("id, course_id, item_type, generated_text, category, evidence, resume_section, resume_position, is_public, created_at, courses!inner(course_code, title), course_offerings(year, semester)")
       .eq("user_id", currentUser.id)
       .in("item_type", ["skill", "resume_bullet"])
       .not("generated_text", "is", null)
@@ -102,6 +103,7 @@ export default async function ResumePage({
           term: getTerm(row.course_offerings),
           resumeSection: row.resume_section,
           resumePosition: row.resume_position,
+          isPublic: row.is_public === true,
           createdAt: row.created_at,
         }];
       });

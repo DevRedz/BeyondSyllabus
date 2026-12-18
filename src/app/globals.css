@@ -3581,7 +3581,7 @@ tbody tr:hover {
 .resume-block {
   position: relative;
   display: grid;
-  grid-template-columns: 1rem minmax(0, 1fr) auto auto auto;
+  grid-template-columns: 1rem minmax(0, 1fr) auto auto auto auto auto;
   align-items: start;
   gap: 0.65rem;
   border: 1px solid #b8c7da;
@@ -3786,6 +3786,7 @@ tbody tr:hover {
   .resume-block-grip,
   .resume-block-remove,
   .resume-block-move,
+  .resume-block-action,
   .resume-block-order,
   .resume-paper-footer {
     display: none;
@@ -3803,4 +3804,145 @@ tbody tr:hover {
   .resume-drop-empty {
     display: none;
   }
+}
+
+/* Editing and copying wording (review queue and resume) */
+.review-item-body {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.review-item-body > label {
+  cursor: pointer;
+}
+
+.review-edit {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.review-edit input,
+.review-edit textarea,
+.resume-edit-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #8ba58e;
+  border-radius: 6px;
+  padding: 0.55rem 0.65rem;
+  background: white;
+  color: var(--fg);
+  font: 0.85rem/1.5 ui-sans-serif, system-ui, sans-serif;
+  resize: vertical;
+}
+
+.review-edit-actions,
+.resume-edit-actions,
+.resume-library-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font: 0.72rem ui-sans-serif, system-ui, sans-serif;
+}
+
+.review-edit-actions button,
+.resume-edit-actions button {
+  border: 1px solid rgba(34, 42, 36, 0.3);
+  border-radius: 4px;
+  padding: 0.25rem 0.55rem;
+  background: transparent;
+  color: var(--fg);
+  font: 600 0.72rem ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.review-edit-actions button:hover:not(:disabled),
+.resume-edit-actions button:hover:not(:disabled) {
+  background: rgba(34, 42, 36, 0.08);
+}
+
+.review-edit-actions .review-edit-done,
+.resume-edit-actions button[type="submit"] {
+  border-color: #426c4e;
+  background: #426c4e;
+  color: white;
+}
+
+.review-edit-actions span,
+.resume-edit-actions span {
+  color: var(--muted);
+}
+
+.review-edited-tag {
+  border-radius: 999px;
+  padding: 0.1rem 0.5rem;
+  background: #e4eee2;
+  color: #2f5839 !important;
+  font-weight: 700;
+}
+
+.resume-edit-form {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.resume-edit-note,
+.resume-edit-error {
+  margin: 0;
+  font: 0.72rem/1.4 ui-sans-serif, system-ui, sans-serif;
+  color: var(--muted);
+}
+
+.resume-edit-error {
+  color: #a23b2a;
+}
+
+.resume-block-action {
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #59645b;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.resume-block-action:hover:not(:disabled) {
+  background: rgba(34, 42, 36, 0.1);
+}
+
+.resume-block-action:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.resume-block-action:focus-visible {
+  outline: 3px solid #3876a6;
+  outline-offset: 2px;
+}
+
+.resume-print-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: transparent;
+  color: var(--fg);
+}
+
+.resume-action-message:empty {
+  display: none;
+}
+
+.resume-block.is-editing {
+  cursor: default;
+}
+
+.resume-block.is-editing > .resume-edit-form {
+  grid-column: 2 / -1;
+}
+
+.resume-block.is-editing > button {
+  display: none;
 }
