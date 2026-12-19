@@ -3,6 +3,7 @@ import { CanvasFactory } from "pdf-parse/worker";
 import { PDFParse } from "pdf-parse";
 import { getSupabase } from "../../../../../lib/supabase";
 import { createClient } from "../../../../../lib/supabase/server";
+import { openaiResponses } from "../../../../../lib/llm-log";
 
 export const runtime = "nodejs";
 
@@ -149,10 +150,10 @@ export async function POST(request: NextRequest) {
 
   let response: Response;
   try {
-    response = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
+    response = await openaiResponses(
+      { feature: "course_import", user },
+      apiKey,
+      {
         model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
         max_output_tokens: 5000,
         store: false,
@@ -187,8 +188,8 @@ export async function POST(request: NextRequest) {
           },
         },
         input: [{ role: "user", content: inputContent }],
-      }),
-    });
+      },
+    );
   } catch {
     return NextResponse.json({ error: "The course import service could not be reached." }, { status: 502 });
   }
