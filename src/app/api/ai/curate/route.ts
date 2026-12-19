@@ -70,10 +70,8 @@ export async function POST(request: NextRequest) {
     typeof payload.targetRole === "string"
       ? normalizeTargetRole(payload.targetRole)
       : "";
-  const model =
-    typeof payload.model === "string" && payload.model.length <= 80
-      ? payload.model
-      : "unknown";
+  // The model is set on the server. A value sent by the browser is not trusted.
+  const model = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
   const projectTitle = typeof payload.projectTitle === "string" ? payload.projectTitle.trim() : "";
   const bulletEvidence = typeof payload.bulletEvidence === "string" ? payload.bulletEvidence : "";
   const selectedSkills = Array.isArray(payload.skills) ? payload.skills : [];

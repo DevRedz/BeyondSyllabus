@@ -5,6 +5,7 @@ import { getSupabase } from "../../../../lib/supabase";
 import { createClient } from "../../../../lib/supabase/server";
 import { getTargetRoleError, normalizeTargetRole } from "../../../../lib/target-role";
 import { getOfferingYearError } from "../../../../lib/offering-year";
+import { openaiResponses } from "../../../../lib/llm-log";
 
 export const runtime = "nodejs";
 
@@ -168,13 +169,10 @@ export async function POST(request: NextRequest) {
   if (targetRole) {
     let roleValidationResponse: Response;
     try {
-      roleValidationResponse = await fetch("https://api.openai.com/v1/responses", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      roleValidationResponse = await openaiResponses(
+        { feature: "role_check", user, courseId, offeringId },
+        apiKey,
+        {
           model,
           max_output_tokens: 80,
           text: {
@@ -212,9 +210,9 @@ export async function POST(request: NextRequest) {
               ],
             },
           ],
-        }),
-        signal: AbortSignal.timeout(20000),
-      });
+        },
+        AbortSignal.timeout(20000),
+      );
     } catch {
       return NextResponse.json(
         { error: "The AI service could not validate the target role." },
@@ -359,13 +357,10 @@ export async function POST(request: NextRequest) {
     sourceLabel = "official course catalog description";
   }
 
-  const openaiResponse = await fetch("https://api.openai.com/v1/responses", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
+  const openaiResponse = await openaiResponses(
+    { feature: "syllabus_analysis", user, courseId, offeringId },
+    apiKey,
+    {
       model,
       text: {
         format: {
@@ -440,9 +435,9 @@ ${sourceText}
           ],
         },
       ],
-    }),
-    signal: AbortSignal.timeout(90000),
-  });
+    },
+    AbortSignal.timeout(90000),
+  );
 
   if (!openaiResponse.ok) {
     const errorBody = (await openaiResponse.json().catch(() => null)) as

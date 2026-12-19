@@ -127,3 +127,16 @@ Files added
 - `src/app` — App Router entry (layout and page)
 - `src/app/globals.css` — global styles
 - `.gitignore`
+
+## LLM call log
+
+Every OpenAI request goes through `src/lib/llm-log.ts`, which saves one row in
+`public.llm_calls`. Each row has the feature, student, course, model, prompts,
+request settings (including the JSON schema), response, tokens, timing and
+errors. Images are replaced by a short note and never stored.
+
+The table has row level security with no policies, so only the server's
+secret key can read it. Staff view it in the Prompt Chain Tool under
+**Consumer calls**. Apply `supabase/migrations/20261219120000_create_llm_calls.sql`
+in the Supabase SQL Editor. If the table is missing, requests still work and the
+failed insert is logged to the server console.
