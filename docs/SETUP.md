@@ -127,8 +127,8 @@ write directly to `course_offerings` or `offering_sections`.
 Every OpenAI request goes through `src/lib/llm-log.ts`, which saves one row in
 `public.llm_calls`. Each row has the feature, student, course, model, prompts,
 request settings (including the JSON schema), response, tokens, timing and
-errors. Images and transcript text are replaced by a short note and never
-stored. Apply `supabase/migrations/20261229120000_redact_course_import_prompts.sql`
+errors. Images, transcript text and assignment text are replaced by a short
+note and never stored. Apply `supabase/migrations/20261229120000_redact_course_import_prompts.sql`
 once to remove transcript text that older versions logged.
 
 The table has row level security with no policies, so only the server's

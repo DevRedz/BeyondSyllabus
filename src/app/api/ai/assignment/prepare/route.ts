@@ -130,7 +130,9 @@ export async function POST(request: NextRequest) {
   let response: Response;
   try {
     response = await openaiResponses(
-      { feature: "assignment_prepare", user, courseId },
+      // The upload form says assignment files are not stored, so the log leaves out the
+      // text and the answer, which quotes it.
+      { feature: "assignment_prepare", user, courseId, sensitiveTexts: [sourceText], omitResponse: true },
       apiKey,
       {
         model,

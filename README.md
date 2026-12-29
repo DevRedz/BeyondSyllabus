@@ -43,7 +43,7 @@ Trace one request from sign-in to a saved bullet: browser, API route, OpenAI, Po
 
 **Scraper.** `scripts/scrape-columbia-bulletin.js` collects departments, courses, terms, sections and professors. It previews by default and writes only with `--write`. Re-runs look up existing courses, catalog versions and professors before adding new ones.
 
-**Watching the AI.** Every OpenAI request is logged with its model, prompt, tokens, time and errors. Transcript text is replaced before logging, and a failed log write never breaks the student's request. A companion [Prompt Chain Tool](https://github.com/DevRedz/BeyondSyllabus_PromptChainTool) replays logged calls on other models and compares the results.
+**Watching the AI.** Every OpenAI request is logged with its model, prompt, tokens, time and errors. Text from transcripts and assignment files is replaced before logging, and a failed log write never breaks the student's request. A companion [Prompt Chain Tool](https://github.com/DevRedz/BeyondSyllabus_PromptChainTool) replays logged calls on other models, except where private text was left out, and compares the results.
 
 <!--
 TODO(jade): DECISIONS. Write three in your own words, then remove the comment marks.
@@ -65,7 +65,7 @@ npm install
 npm test
 ```
 
-45 tests cover scraper parsing, access between students, duplicate saves and failed AI calls. They run the real API routes against an in-memory stand-in for Supabase, so they need no keys. GitHub Actions runs lint, type check, tests and a build on every pull request.
+47 tests cover scraper parsing, access between students, duplicate saves and failed AI calls. They run the real API routes against an in-memory stand-in for Supabase, so they need no keys. GitHub Actions runs lint, type check, tests and a build on every pull request.
 
 ## Known limits
 
