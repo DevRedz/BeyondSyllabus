@@ -692,7 +692,17 @@ async function main() {
   console.log("\nSupabase sync complete:", JSON.stringify(result, null, 2));
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+// Run only when started from the command line, so tests can import the parsers.
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = {
+  parseCourseBlock,
+  parseCourseTitle,
+  parseTerm,
+  splitProfessorNames,
+};

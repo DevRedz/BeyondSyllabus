@@ -67,6 +67,21 @@ npm run build
 npm run start
 ```
 
+## Tests
+
+```bash
+npm test
+```
+
+The tests need no keys or network. They run the real API route handlers against
+an in-memory stand-in for Supabase (`tests/helpers/fake-supabase.ts`) and cover
+scraper parsing, keeping one student out of another student's data, duplicate
+saves, and failed AI calls. They don't test Postgres itself, such as row level
+security policies or the `get_or_create_offering()` RPC.
+
+GitHub Actions runs lint, type check, tests and a production build on every pull
+request.
+
 ## Scrape Columbia Bulletins
 
 The scraper discovers department pages, reads the course catalog and section
