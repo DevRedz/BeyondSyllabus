@@ -9,6 +9,8 @@ export type LlmCallContext = {
   offeringId?: string | null;
   /** Document text that is sent to the model but must not be stored in the log. */
   sensitiveTexts?: string[];
+  /** Set when the answer quotes a private document, so only its length is logged. */
+  omitResponse?: boolean;
 };
 
 type ContentPart = { type?: string; text?: string; image_url?: string };
@@ -110,7 +112,7 @@ export async function openaiResponses(
   await record({
     ...base,
     response_model: result?.model ?? null,
-    response_text: text || null,
+    response_text: text && context.omitResponse ? redact(text, [text]) : text || null,
     status: failed ? "failed" : "succeeded",
     http_status: response.status,
     error: failed

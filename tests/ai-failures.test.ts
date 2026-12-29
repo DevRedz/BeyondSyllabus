@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as prepareAssignment } from "../src/app/api/ai/assignment/prepare/route";
 import { POST as analyze } from "../src/app/api/ai/extract/route";
 import { openaiResponses } from "../src/lib/llm-log";
 import { FakeSupabase } from "./helpers/fake-supabase";
@@ -93,6 +94,41 @@ describe("LLM call log", () => {
       status: "succeeded",
       user_prompt: "Read: [document text omitted, 13 characters]",
     });
+  });
+
+  it("leaves an uploaded assignment and the quotes from it out of the log", async () => {
+    const quote = "Implement a B+ tree index";
+    openai.mockImplementation(text({
+      source_readable: true,
+      assignment_title: "Homework 1",
+      requirements: [{ id: "1", description: quote, evidence: quote }],
+      optional_requirements: [],
+      provided_components: [],
+      tools_or_technologies: [],
+    }));
+    const form = new FormData();
+    form.set("courseId", COURSE_ID);
+    form.set("assignment", new File([`${quote}. `.repeat(5)], "hw1.txt", { type: "text/plain" }));
+    const response = await prepareAssignment(apiRequest("POST", form));
+
+    expect((await response.json()).assignment.requirements[0].description).toBe(quote);
+    expect(String(openai.mock.calls[0][1]?.body)).toContain(quote);
+    expect(state.db.tables.llm_calls).toHaveLength(1);
+    expect(JSON.stringify(state.db.tables.llm_calls)).not.toContain(quote);
+  });
+
+  it("leaves confirmed requirements out of the log when drafting bullets", async () => {
+    const quote = "Implement a B+ tree index";
+    openai.mockImplementation(text(goodAnalysis));
+    const response = await analyzeCourse({
+      assignmentTitle: "Homework 1",
+      assignmentStatus: "completed",
+      confirmedRequirements: JSON.stringify([{ id: "1", description: quote, evidence: quote }]),
+      providedComponents: JSON.stringify([`Starter code: ${quote}`]),
+    });
+    expect(response.status).toBe(200);
+    expect(String(openai.mock.calls[0][1]?.body)).toContain(quote);
+    expect(JSON.stringify(state.db.tables.llm_calls)).not.toContain(quote);
   });
 
   it("still returns the answer when the log cannot be written", async () => {
