@@ -116,7 +116,7 @@ npm test
 
 ## My role and use of AI
 
-This is a solo project. I chose the problem, planned the features and user flow, tested the app, and decided what to keep, change or reject. AI coding tools wrote the code for the main features, including the scraper, sign-in and voting.
+This is a solo project that I started in a class where each student builds their own product. I chose the problem, planned the features and user flow, tested the app, and decided what to keep, change or reject. A teaching assistant reviewed my progress each week, and I revised the app based on that feedback. AI coding tools wrote the code for the main features, including the scraper, sign-in and voting.
 
 I started with Codex and Gemini, then moved to Claude Code. The earlier tools often lost track of the project's context and produced awkward screens, so many features took several rounds of correction. Two examples:
 
