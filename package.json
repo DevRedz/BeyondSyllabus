@@ -6,24 +6,26 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint .",
     "scrape:bulletin": "node scripts/scrape-columbia-bulletin.js",
     "scrape:engineering": "node scripts/scrape-columbia-bulletin.js --school engineering"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.116.0",
-    "next": "^14.0.0",
+    "next": "^16.5.3",
     "pdf-parse": "^2.4.5",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "25.1.0",
-    "@types/react": "19.2.10",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "cheerio": "^1.2.0",
     "dotenv": "^18.0.7",
-    "eslint": "^8.0.0",
+    "eslint": "^10.17.0",
+    "eslint-config-next": "^16.5.3",
     "typescript": "5.9.3"
   }
 }

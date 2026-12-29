@@ -6,12 +6,13 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { bulletId: string } },
+  { params }: { params: Promise<{ bulletId: string }> },
 ) {
+  const { bulletId } = await params;
   if (request.headers.get("origin") !== request.nextUrl.origin) {
     return NextResponse.json({ error: "Request origin could not be verified." }, { status: 403 });
   }
-  if (!UUID_PATTERN.test(params.bulletId)) {
+  if (!UUID_PATTERN.test(bulletId)) {
     return NextResponse.json({ error: "Choose a valid resume bullet." }, { status: 400 });
   }
 
@@ -39,7 +40,7 @@ export async function POST(
   const { data: bullet, error: bulletError } = await admin
     .from("ai_generations")
     .select("id, course_id")
-    .eq("id", params.bulletId)
+    .eq("id", bulletId)
     .eq("is_public", true)
     .eq("item_type", "resume_bullet")
     .maybeSingle();

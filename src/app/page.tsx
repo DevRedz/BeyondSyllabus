@@ -60,7 +60,7 @@ function getDisplayName(user: { email?: string; user_metadata?: unknown }) {
 export default async function ResumePage({
   searchParams,
 }: {
-  searchParams?: { auth_error?: string };
+  searchParams: Promise<{ auth_error?: string }>;
 }) {
   const authClient = await createClient();
   const {
@@ -116,7 +116,7 @@ export default async function ResumePage({
       isSignedIn={Boolean(currentUser)}
       displayName={currentUser ? getDisplayName(currentUser) : "Your name"}
       email={currentUser?.email ?? ""}
-      authError={Boolean(searchParams?.auth_error)}
+      authError={Boolean((await searchParams).auth_error)}
       loadError={loadError}
     />
   );

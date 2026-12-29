@@ -50,10 +50,11 @@ function getProfessorNames(value: unknown): string[] {
 }
 
 export default async function SyllabusReview({
-  searchParams,
+  searchParams: searchParamsPromise,
 }: {
-  searchParams?: SearchParams;
+  searchParams: Promise<SearchParams>;
 }) {
+  const searchParams = await searchParamsPromise;
   let courses: Course[] = [];
   let errorMessage = "";
   const authClient = await createClient();
@@ -86,8 +87,8 @@ export default async function SyllabusReview({
   let initialCourse: Course | null = null;
   let initialOffering: InitialOffering | null = null;
   let initialCourseCompleted = false;
-  const requestedCourseId = firstParam(searchParams?.courseId);
-  const requestedHistoryId = firstParam(searchParams?.historyId);
+  const requestedCourseId = firstParam(searchParams.courseId);
+  const requestedHistoryId = firstParam(searchParams.historyId);
 
   let requestedCourse: Course | null = null;
   if (isUuid(requestedCourseId)) {
@@ -147,7 +148,7 @@ export default async function SyllabusReview({
 
   return (
     <section className="course-curation-page">
-      {searchParams?.auth_error ? (
+      {searchParams.auth_error ? (
         <div className="message error" role="alert">
           Google sign-in could not be completed. Please try again.
         </div>
