@@ -15,8 +15,8 @@ NEXT_PUBLIC_SUPABASE_URL="https://your-project.supabase.co"
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="your-publishable-key"
 SUPABASE_SECRET_KEY="your-secret-key"
 OPENAI_API_KEY="your-openai-api-key"
-# Optional: defaults to gpt-4o-mini
-OPENAI_MODEL="gpt-4o-mini"
+# Optional: defaults to gpt-6-luna
+OPENAI_MODEL="gpt-6-luna"
 ```
 
 Use the publishable (or legacy anon) key for browser authentication. Never expose the secret/service-role key in a `NEXT_PUBLIC_` variable or browser code. The home page reads all rows from the `test data` table and renders its columns automatically.
@@ -71,7 +71,7 @@ npm run start
 
 The scraper discovers department pages, reads the course catalog and section
 tables from each page, and maps them into the `departments`, `courses`,
-`course_catalog_versions`, `course_offerings`, `offering_sections`, and
+`courses_2627catalog_versions`, `course_offerings`, `offering_sections`, and
 `professors` tables. Each course/term is stored as an offering; its section,
 call number, schedule, and location are stored in `offering_sections`. The
 Bulletin HTML includes content hidden behind its tabs, so the scraper does not
@@ -133,7 +133,9 @@ Files added
 Every OpenAI request goes through `src/lib/llm-log.ts`, which saves one row in
 `public.llm_calls`. Each row has the feature, student, course, model, prompts,
 request settings (including the JSON schema), response, tokens, timing and
-errors. Images are replaced by a short note and never stored.
+errors. Images and transcript text are replaced by a short note and never
+stored. Apply `supabase/migrations/20261229120000_redact_course_import_prompts.sql`
+once to remove transcript text that older versions logged.
 
 The table has row level security with no policies, so only the server's
 secret key can read it. Staff view it in the Prompt Chain Tool under

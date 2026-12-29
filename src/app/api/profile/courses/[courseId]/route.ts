@@ -4,11 +4,12 @@ import { createClient } from "../../../../../lib/supabase/server";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export async function DELETE(request: NextRequest, { params }: { params: { courseId: string } }) {
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ courseId: string }> }) {
+  const { courseId } = await params;
   if (request.headers.get("origin") !== request.nextUrl.origin) {
     return NextResponse.json({ error: "Request origin could not be verified." }, { status: 403 });
   }
-  if (!UUID_PATTERN.test(params.courseId)) {
+  if (!UUID_PATTERN.test(courseId)) {
     return NextResponse.json({ error: "Choose a valid course." }, { status: 400 });
   }
   const authClient = await createClient();
@@ -20,7 +21,7 @@ export async function DELETE(request: NextRequest, { params }: { params: { cours
     .from("user_courses")
     .select("id")
     .eq("user_id", user.id)
-    .eq("course_id", params.courseId)
+    .eq("course_id", courseId)
     .maybeSingle();
   if (courseError) return NextResponse.json({ error: `Could not load your course: ${courseError.message}` }, { status: 500 });
   if (!courseLink) return NextResponse.json({ error: "Course not found in your profile." }, { status: 404 });
@@ -29,11 +30,11 @@ export async function DELETE(request: NextRequest, { params }: { params: { cours
     .from("ai_generations")
     .select("id, item_type")
     .eq("user_id", user.id)
-    .eq("course_id", params.courseId);
+    .eq("course_id", courseId);
   if (itemsError) return NextResponse.json({ error: `Could not count saved course items: ${itemsError.message}` }, { status: 500 });
   const [{ data: skillRows, error: skillRowsError }, { data: communityItems, error: communityItemsError }] = await Promise.all([
-    admin.from("course_skills").select("id").eq("course_id", params.courseId),
-    admin.from("ai_generations").select("id").eq("course_id", params.courseId).eq("is_public", true),
+    admin.from("course_skills").select("id").eq("course_id", courseId),
+    admin.from("ai_generations").select("id").eq("course_id", courseId).eq("is_public", true),
   ]);
   if (skillRowsError || communityItemsError) {
     return NextResponse.json({ error: `Could not load course community items: ${skillRowsError?.message ?? communityItemsError?.message}` }, { status: 500 });
@@ -42,7 +43,7 @@ export async function DELETE(request: NextRequest, { params }: { params: { cours
     .from("user_course_history")
     .select("id", { count: "exact", head: true })
     .eq("user_id", user.id)
-    .eq("course_id", params.courseId);
+    .eq("course_id", courseId);
   if (historyCountError) return NextResponse.json({ error: `Could not count saved course sections: ${historyCountError.message}` }, { status: 500 });
 
   const skillIds = (skillRows ?? []).map((skill) => skill.id);
@@ -60,21 +61,21 @@ export async function DELETE(request: NextRequest, { params }: { params: { cours
     .from("ai_generations")
     .delete()
     .eq("user_id", user.id)
-    .eq("course_id", params.courseId);
+    .eq("course_id", courseId);
   if (itemDeleteError) return NextResponse.json({ error: `Could not delete saved course items: ${itemDeleteError.message}` }, { status: 500 });
 
   const { error: historyDeleteError } = await admin
     .from("user_course_history")
     .delete()
     .eq("user_id", user.id)
-    .eq("course_id", params.courseId);
+    .eq("course_id", courseId);
   if (historyDeleteError) return NextResponse.json({ error: `Saved items were removed, but course sections could not be deleted: ${historyDeleteError.message}` }, { status: 500 });
 
   const { error: courseDeleteError } = await admin
     .from("user_courses")
     .delete()
     .eq("user_id", user.id)
-    .eq("course_id", params.courseId);
+    .eq("course_id", courseId);
   if (courseDeleteError) return NextResponse.json({ error: `Saved items were removed, but the course could not be deleted: ${courseDeleteError.message}` }, { status: 500 });
 
   return NextResponse.json({

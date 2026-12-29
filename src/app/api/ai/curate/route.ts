@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { getAiModel } from "../../../../lib/ai-model";
 import { getSupabase } from "../../../../lib/supabase";
 import { createClient } from "../../../../lib/supabase/server";
 import { getTargetRoleError, normalizeTargetRole } from "../../../../lib/target-role";
@@ -71,7 +72,7 @@ export async function POST(request: NextRequest) {
       ? normalizeTargetRole(payload.targetRole)
       : "";
   // The model is set on the server. A value sent by the browser is not trusted.
-  const model = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
+  const model = getAiModel();
   const projectTitle = typeof payload.projectTitle === "string" ? payload.projectTitle.trim() : "";
   const bulletEvidence = typeof payload.bulletEvidence === "string" ? payload.bulletEvidence : "";
   const selectedSkills = Array.isArray(payload.skills) ? payload.skills : [];

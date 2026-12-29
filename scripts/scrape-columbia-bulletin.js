@@ -565,7 +565,7 @@ async function writeData(data) {
     .filter((row) => row.course_id && row.academic_year !== "unknown");
   const existingCatalog = await fetchRowsByIds(
     supabase,
-    "course_catalog_versions",
+    "courses_2627catalog_versions",
     "id, course_id, academic_year",
     "course_id",
     [...new Set(catalogRows.map((row) => row.course_id))],
@@ -582,7 +582,7 @@ async function writeData(data) {
   }
   for (const batch of chunk(newCatalog)) {
     assertSuccess(
-      await supabase.from("course_catalog_versions").insert(batch),
+      await supabase.from("courses_2627catalog_versions").insert(batch),
       "Saving catalog versions",
     );
   }
@@ -591,7 +591,7 @@ async function writeData(data) {
       batch.map(async ({ id, row }) =>
         assertSuccess(
           await supabase
-            .from("course_catalog_versions")
+            .from("courses_2627catalog_versions")
             .update(row)
             .eq("id", id),
           "Updating catalog versions",
@@ -663,7 +663,7 @@ async function writeData(data) {
     catalogVersions: catalogRows.length,
     offerings: offeringIds.size,
     offeringSections: sectionRows.length,
-    professors: professorNames.size,
+    professors: professorNames.length,
     insertedCatalogVersions: newCatalog.length,
     offeringRpcCalls: sectionRows.length,
   };

@@ -4,6 +4,7 @@ import { PDFParse } from "pdf-parse";
 import { getSupabase } from "../../../../../lib/supabase";
 import { createClient } from "../../../../../lib/supabase/server";
 import { openaiResponses } from "../../../../../lib/llm-log";
+import { getAiModel, getAiModelOptions } from "../../../../../lib/ai-model";
 
 export const runtime = "nodejs";
 
@@ -125,13 +126,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Course not found." }, { status: 404 });
   }
 
+  const model = getAiModel();
   let response: Response;
   try {
     response = await openaiResponses(
       { feature: "assignment_prepare", user, courseId },
       apiKey,
       {
-        model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
+        model,
+        ...getAiModelOptions(model),
         max_output_tokens: 3500,
         store: false,
         text: {
@@ -219,7 +222,7 @@ export async function POST(request: NextRequest) {
         providedComponents,
         toolsOrTechnologies,
       },
-      model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
+      model,
     });
   } catch {
     return NextResponse.json({ error: "Could not extract a reliable task checklist from this assignment." }, { status: 422 });

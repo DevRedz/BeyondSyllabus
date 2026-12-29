@@ -4,11 +4,12 @@ import { createClient } from "../../../../../lib/supabase/server";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export async function DELETE(request: NextRequest, { params }: { params: { itemId: string } }) {
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ itemId: string }> }) {
+  const { itemId } = await params;
   if (request.headers.get("origin") !== request.nextUrl.origin) {
     return NextResponse.json({ error: "Request origin could not be verified." }, { status: 403 });
   }
-  if (!UUID_PATTERN.test(params.itemId)) {
+  if (!UUID_PATTERN.test(itemId)) {
     return NextResponse.json({ error: "Choose a valid saved item." }, { status: 400 });
   }
   const authClient = await createClient();
@@ -18,7 +19,7 @@ export async function DELETE(request: NextRequest, { params }: { params: { itemI
   const { data, error } = await getSupabase()
     .from("ai_generations")
     .delete()
-    .eq("id", params.itemId)
+    .eq("id", itemId)
     .eq("user_id", user.id)
     .in("item_type", ["skill", "resume_bullet"])
     .select("id, item_type")
@@ -30,11 +31,12 @@ export async function DELETE(request: NextRequest, { params }: { params: { itemI
 
 const MAX_TEXT_LENGTH = { skill: 160, resume_bullet: 1200 } as const;
 
-export async function PATCH(request: NextRequest, { params }: { params: { itemId: string } }) {
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ itemId: string }> }) {
+  const { itemId } = await params;
   if (request.headers.get("origin") !== request.nextUrl.origin) {
     return NextResponse.json({ error: "Request origin could not be verified." }, { status: 403 });
   }
-  if (!UUID_PATTERN.test(params.itemId)) {
+  if (!UUID_PATTERN.test(itemId)) {
     return NextResponse.json({ error: "Choose a valid saved item." }, { status: 400 });
   }
   const authClient = await createClient();
@@ -55,7 +57,7 @@ export async function PATCH(request: NextRequest, { params }: { params: { itemId
   const { data: item, error: loadError } = await admin
     .from("ai_generations")
     .select("id, item_type, generated_text")
-    .eq("id", params.itemId)
+    .eq("id", itemId)
     .eq("user_id", user.id)
     .in("item_type", ["skill", "resume_bullet"])
     .maybeSingle();

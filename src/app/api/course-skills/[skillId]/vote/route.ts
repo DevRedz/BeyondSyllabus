@@ -6,15 +6,16 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { skillId: string } },
+  { params }: { params: Promise<{ skillId: string }> },
 ) {
+  const { skillId } = await params;
   if (request.headers.get("origin") !== request.nextUrl.origin) {
     return NextResponse.json(
       { error: "Request origin could not be verified." },
       { status: 403 },
     );
   }
-  if (!UUID_PATTERN.test(params.skillId)) {
+  if (!UUID_PATTERN.test(skillId)) {
     return NextResponse.json({ error: "Choose a valid course skill." }, { status: 400 });
   }
 
@@ -45,7 +46,7 @@ export async function POST(
   const { data: skill, error: skillError } = await admin
     .from("course_skills")
     .select("id, course_id")
-    .eq("id", params.skillId)
+    .eq("id", skillId)
     .maybeSingle();
   if (skillError) {
     return NextResponse.json(
