@@ -1,159 +1,86 @@
 # Beyond Syllabus
 
-Getting started
+[![CI](https://github.com/DevRedz/BeyondSyllabus/actions/workflows/ci.yml/badge.svg)](https://github.com/DevRedz/BeyondSyllabus/actions/workflows/ci.yml)
 
-1. Install dependencies
+**Turns Columbia coursework into resume skills and project bullets, built around what the student actually did.**
 
-```bash
-npm install
-```
+[Live demo](https://humor-project-w1.vercel.app) · [Setup guide](docs/SETUP.md)
 
-Create a `.env` file with your Supabase project URL, publishable key, and server-side secret key:
+A resume line like "Introduction to Databases" says little about what a student can do. Asking an AI to improve it creates a new problem: a syllabus shows what was *taught*, and the AI may write as if the student *did* all of it.
 
-```env
-NEXT_PUBLIC_SUPABASE_URL="https://your-project.supabase.co"
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="your-publishable-key"
-SUPABASE_SECRET_KEY="your-secret-key"
-OPENAI_API_KEY="your-openai-api-key"
-# Optional: defaults to gpt-6-luna
-OPENAI_MODEL="gpt-6-luna"
-```
+Beyond Syllabus separates the two. It reads the assignment, lists what it asked for, and has the student tick the parts they completed. Project bullets are drafted from those answers.
 
-Use the publishable (or legacy anon) key for browser authentication. Never expose the secret/service-role key in a `NEXT_PUBLIC_` variable or browser code. The home page reads all rows from the `test data` table and renders its columns automatically.
+<img src="docs/images/confirm-your-work.png" alt="A checklist of four homework requirements. Two are ticked as completed by the student." width="420">
 
-The syllabus analysis route uses OpenAI's API. Create an API key in the
-[OpenAI dashboard](https://platform.openai.com/api-keys) and keep it in the
-server-side `OPENAI_API_KEY` environment variable. Do not prefix it with
-`NEXT_PUBLIC_` or expose it in browser code.
+*The confirmation step, shown with sample data.*
 
-Google sign-in redirects to `/auth/callback`. In Supabase Authentication → URL Configuration, allow both:
+## What it does
 
-- `https://your-deployed-domain/auth/callback`
-- `http://localhost:3000/auth/callback`
+- **Finds the course.** Searches a catalog scraped from the Columbia Bulletin, down to the term, section and instructor.
+- **Drafts skills and bullets.** Works from the catalog description or an uploaded syllabus, plus an optional assignment and target role.
+- **Imports course history.** Reads a transcript PDF or screenshots and matches the rows to the catalog.
+- **Collects peer votes.** Students can share items. Only people who marked the course as completed can vote.
+- **Builds a resume.** Drag saved items into place, edit the wording, then copy, download or print.
 
-In Google Cloud, the OAuth client's authorized redirect URI must be the callback URL shown in Supabase's Google provider settings (usually `https://<project-ref>.supabase.co/auth/v1/callback`).
+## Tech stack
 
-The home page lets signed-in users search for a course, select a specific
-semester/instructor offering, upload a syllabus PDF, review generated skills
-and resume bullets in separate tabs, and save only the items they select. The
-PDF is analyzed on the server and stored in the private `syllabi` storage bucket.
-For an offering that already has a syllabus record, no additional PDF or
-`syllabi` row is created. Every successful upload links the signed-in user to
-that offering in `user_courses`. The response is limited to three skill
-categories, four skills per category, and five resume bullets. Upload a PDF
-syllabus up to 4 MB.
-Selected skills are stored in
-`course_skills`. Each selected skill and resume bullet is also stored as its
-own `ai_generations` row, so `votes.generation_id` can refer to an individual
-item. Apply
-`supabase/migrations/20261018194500_make_ai_items_individually_votable.sql`
-and `supabase/migrations/20261019120000_create_private_syllabi_bucket.sql` in
-the Supabase SQL Editor before using the save and upload features. The Course
-skills page displays `course_skills` and its community vote totals. Users must
-sign in and have a completed `user_courses` record for a course to vote. Apply
-`supabase/migrations/20261019125000_add_course_skill_votes.sql` in the Supabase
-SQL Editor to enable course skill voting.
+Next.js 16 (App Router), React 19, TypeScript, Supabase (Postgres, Auth, Storage), OpenAI Responses API, Vitest, GitHub Actions, Vercel.
 
-2. Start development server
+<!--
+TODO(jade): ARCHITECTURE. Draw this yourself, then remove the comment marks.
+Trace one request from sign-in to a saved bullet: browser, API route, OpenAI, Postgres.
 
-```bash
-npm run dev
-```
+## Architecture
 
-3. Build for production
+![Architecture](docs/images/architecture.png)
+-->
 
-```bash
-npm run build
-npm run start
-```
+## How it works
+
+**Keeping the AI honest.** The model must answer in a fixed JSON schema, and the server checks the shape and limits again before using it. If the student says they didn't complete the assignment, the server drops every project bullet, whatever the model wrote. When a student edits a draft, the original AI wording is kept beside it.
+
+**Access control.** API routes check the signed-in user, then query with a server-only key that bypasses row level security. That makes the `user_id` filter in each query the real guard, so tests check that one student can't change another's data.
+
+**Scraper.** `scripts/scrape-columbia-bulletin.js` collects departments, courses, terms, sections and professors. It previews by default and writes only with `--write`. Re-runs look up existing courses, catalog versions and professors before adding new ones.
+
+**Watching the AI.** Every OpenAI request is logged with its model, prompt, tokens, time and errors. Transcript text is replaced before logging, and a failed log write never breaks the student's request. A companion [Prompt Chain Tool](https://github.com/DevRedz/BeyondSyllabus_PromptChainTool) replays logged calls on other models and compares the results.
+
+<!--
+TODO(jade): DECISIONS. Write three in your own words, then remove the comment marks.
+For each: what you chose, what else you considered, and what it cost you.
+Ideas: courses and course_offerings as separate tables; asking students to confirm their work;
+checking access in API code instead of relying on row level security.
+
+## Decisions
+
+### 1. …
+### 2. …
+### 3. …
+-->
 
 ## Tests
 
 ```bash
+npm install
 npm test
 ```
 
-The tests need no keys or network. They run the real API route handlers against
-an in-memory stand-in for Supabase (`tests/helpers/fake-supabase.ts`) and cover
-scraper parsing, keeping one student out of another student's data, duplicate
-saves, and failed AI calls. They don't test Postgres itself, such as row level
-security policies or the `get_or_create_offering()` RPC.
+45 tests cover scraper parsing, access between students, duplicate saves and failed AI calls. They run the real API routes against an in-memory stand-in for Supabase, so they need no keys. GitHub Actions runs lint, type check, tests and a build on every pull request.
 
-GitHub Actions runs lint, type check, tests and a production build on every pull
-request.
+## Known limits
 
-## Scrape Columbia Bulletins
+- The base database schema and the `get_or_create_offering()` function aren't in this repository yet, so a new Supabase project can't be created from it alone.
+- Database policies aren't tested, because the tests don't use Postgres.
+- How often a draft still overstates a student's work hasn't been measured.
+- Scanned PDFs aren't supported for syllabi or assignments.
 
-The scraper discovers department pages, reads the course catalog and section
-tables from each page, and maps them into the `departments`, `courses`,
-`courses_2627catalog_versions`, `course_offerings`, `offering_sections`, and
-`professors` tables. Each course/term is stored as an offering; its section,
-call number, schedule, and location are stored in `offering_sections`. The
-Bulletin HTML includes content hidden behind its tabs, so the scraper does not
-need a browser to open each accordion. It supports Columbia College and Columbia
-Engineering.
+## Use of AI in development
 
-Run one department first to preview the extracted records:
+This project was built with help from Claude Code. Commits that credit Claude as author or co-author include the LLM call log, resume editing and export, the Next.js 16 upgrade, and the test suite.
 
-```bash
-npm run scrape:bulletin -- --department anthropology
-```
-
-Preview Columbia Engineering departments:
-
-```bash
-npm run scrape:engineering
-npm run scrape:engineering -- --department computer-science
-```
-
-Add `--write` to save the records, or omit `--department` to collect all
-departments in the selected school:
-
-```bash
-npm run scrape:bulletin -- --department anthropology --write
-npm run scrape:bulletin -- --write
-npm run scrape:engineering -- --write
-```
-
-The script reads `SUPABASE_URL` (or `NEXT_SUPABASE_URL`) and
-`SUPABASE_SECRET_KEY` from `.env`. Use the server-side secret key only in this
-local script; never expose it through a `NEXT_PUBLIC_` variable. A department's
-database code is derived from its Bulletin URL slug; Engineering codes use the
-`ENG_` prefix to avoid conflicting with College department codes. The supplied
-schema has one department per course and a globally unique course code, so a
-cross-listed course is associated with the first department where it is saved.
-Existing course ownership is preserved during later scrapes. Enrollment figures
-are not saved because the provided `course_offerings` table has no enrollment
-columns. Professor records are deduplicated by normalized name. Professor UUIDs
-from Bulletin instructor cells, including co-instructors, are passed to
-`get_or_create_offering()`. Explicit `Topic:` labels are passed as the topic
-title so the RPC can keep distinct topic offerings separate. The RPC handles
-offering identity, section matching, and preservation of linked records.
-
-Before using `--write`, apply the offering identity migration and create the
-`get_or_create_offering()` RPC, then grant it to `service_role` as described in
-the database setup. The scraper calls this RPC once per section and does not
-write directly to `course_offerings` or `offering_sections`.
-
-Files added
-
-- `package.json` — project metadata and scripts
-- `next.config.js` — Next.js config
-- `src/app` — App Router entry (layout and page)
-- `src/app/globals.css` — global styles
-- `.gitignore`
-
-## LLM call log
-
-Every OpenAI request goes through `src/lib/llm-log.ts`, which saves one row in
-`public.llm_calls`. Each row has the feature, student, course, model, prompts,
-request settings (including the JSON schema), response, tokens, timing and
-errors. Images and transcript text are replaced by a short note and never
-stored. Apply `supabase/migrations/20261229120000_redact_course_import_prompts.sql`
-once to remove transcript text that older versions logged.
-
-The table has row level security with no policies, so only the server's
-secret key can read it. Staff view it in the Prompt Chain Tool under
-**Consumer calls**. Apply `supabase/migrations/20261219120000_create_llm_calls.sql`
-in the Supabase SQL Editor. If the table is missing, requests still work and the
-failed insert is logged to the server console.
+<!--
+TODO(jade): YOUR CONTRIBUTION. Only you know this part. Replace this comment with 2 to 4 sentences:
+- which parts you designed or wrote yourself
+- how you used AI before December 2026, where commits don't say
+- one time you rejected or corrected what the AI produced
+-->
