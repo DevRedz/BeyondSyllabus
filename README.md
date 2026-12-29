@@ -26,14 +26,47 @@ Beyond Syllabus separates the two. It reads the assignment, lists what it asked 
 
 Next.js 16 (App Router), React 19, TypeScript, Supabase (Postgres, Auth, Storage), OpenAI Responses API, Vitest, GitHub Actions, Vercel.
 
-<!--
-TODO(jade): ARCHITECTURE. Draw this yourself, then remove the comment marks.
-Trace one request from sign-in to a saved bullet: browser, API route, OpenAI, Postgres.
-
 ## Architecture
 
-![Architecture](docs/images/architecture.png)
--->
+```mermaid
+flowchart LR
+  student([Student's browser])
+  bulletin[Columbia Bulletin]
+  scraper[Scraper script]
+  openai[OpenAI Responses API]
+
+  subgraph vercel[Next.js on Vercel]
+    api[Pages and API routes<br/>check user, validate input]
+    log[LLM call logger]
+  end
+
+  subgraph supabase[Supabase]
+    auth[Google sign-in]
+    db[(Postgres)]
+    files[(Private syllabus files)]
+  end
+
+  chain[Prompt Chain Tool<br/>separate staff app]
+
+  student --> api
+  student -->|signs in| auth
+  api -->|checks session| auth
+  api -->|filters by user_id| db
+  api --> files
+  api --> log
+  log -->|prompt| openai
+  log -->|prompt, tokens, time, errors| db
+  bulletin --> scraper -->|courses, terms, sections| db
+  db -->|logged calls| chain
+```
+
+**From an assignment to a saved bullet**
+
+1. The student picks a course and uploads an assignment. The API route checks the session, file type and size, then extracts the text.
+2. The model returns a list of requirements. Nothing is written as the student's work yet.
+3. The student ticks what they completed and adds the tools they used.
+4. A second model call drafts skills and bullets from those answers. The server checks the format and limits.
+5. The student edits and picks what to keep. Only those items are saved to `ai_generations`.
 
 ## How it works
 
@@ -45,18 +78,25 @@ Trace one request from sign-in to a saved bullet: browser, API route, OpenAI, Po
 
 **Watching the AI.** Every OpenAI request is logged with its model, prompt, tokens, time and errors. Text from transcripts and assignment files is replaced before logging, and a failed log write never breaks the student's request. A companion [Prompt Chain Tool](https://github.com/DevRedz/BeyondSyllabus_PromptChainTool) replays logged calls on other models, except where private text was left out, and compares the results.
 
-<!--
-TODO(jade): DECISIONS. Write three in your own words, then remove the comment marks.
-For each: what you chose, what else you considered, and what it cost you.
-Ideas: courses and course_offerings as separate tables; asking students to confirm their work;
-checking access in API code instead of relying on row level security.
-
 ## Decisions
 
-### 1. …
-### 2. …
-### 3. …
--->
+### 1. Ask students to confirm their work before writing about it
+
+A syllabus says what was taught, not what a student did. Early on I worried that generating bullets straight from it would invent work. So the app turns an assignment into a checklist, and drafts bullets from what the student confirms. The first version was one long form. I replaced it with a four-step wizard, because it asked for too much at once.
+
+**The cost:** more steps before the first result. It also relies on honest answers, and how often a draft still overstates the work hasn't been measured.
+
+### 2. Keep a course's status separate from the terms it was taken
+
+`user_courses` holds one row per student and course, with a status such as completed. `user_course_history` holds each term and section. They looked redundant, and I considered merging them. I kept both because a student can take a course in more than one term, while voting needs one clear answer to "did this person complete it?"
+
+**The cost:** an import writes to two tables, and they can drift apart. That happened once: a missing unique constraint made the second write fail after the first had succeeded. Adding the constraint fixed the cause, but the two writes still aren't in one transaction.
+
+### 3. Let students import courses without showing their grades
+
+Typing in every past course is tedious, so the app reads a transcript. But a transcript also shows grades. Students can upload screenshots of their course list instead, with grades cropped out. Either way, they review the matched courses before anything is saved.
+
+**The cost:** reading screenshots depends on the model, so rows can be misread or missed. That is why the review step is required.
 
 ## Tests
 
@@ -74,13 +114,13 @@ npm test
 - How often a draft still overstates a student's work hasn't been measured.
 - Scanned PDFs aren't supported for syllabi or assignments.
 
-## Use of AI in development
+## My role and use of AI
 
-This project was built with help from Claude Code. Commits that credit Claude as author or co-author include the LLM call log, resume editing and export, the Next.js 16 upgrade, and the test suite.
+This is a solo project that I started in a class where each student builds their own product. I chose the problem, planned the features and user flow, tested the app, and decided what to keep, change or reject. A teaching assistant reviewed my progress each week, and I revised the app based on that feedback. AI coding tools wrote the code for the main features, including the scraper, sign-in and voting.
 
-<!--
-TODO(jade): YOUR CONTRIBUTION. Only you know this part. Replace this comment with 2 to 4 sentences:
-- which parts you designed or wrote yourself
-- how you used AI before December 2026, where commits don't say
-- one time you rejected or corrected what the AI produced
--->
+I started with Codex and Gemini, then moved to Claude Code. The earlier tools often lost track of the project's context and produced awkward screens, so many features took several rounds of correction. Two examples:
+
+- The project details came back as one long form. I had it rebuilt as the step-by-step wizard shown above.
+- The course skills page came back with two overlapping filters. I had them replaced with one switch between completed courses and all courses.
+
+Automated tests and CI came late. I hadn't planned for them while building features, and added them after a review of the finished app. They soon found a real bug: the syllabus analysis crashed when OpenAI didn't respond. Next time I would set them up at the start.
