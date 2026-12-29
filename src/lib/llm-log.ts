@@ -7,6 +7,8 @@ export type LlmCallContext = {
   user: { id: string; email?: string | null };
   courseId?: string | null;
   offeringId?: string | null;
+  /** Document text that is sent to the model but must not be stored in the log. */
+  sensitiveTexts?: string[];
 };
 
 type ContentPart = { type?: string; text?: string; image_url?: string };
@@ -41,6 +43,17 @@ function textFor(input: InputMessage[], role: string) {
     .join("\n\n");
 }
 
+/** Replaces private document text with a short note that keeps only its length. */
+export function redact(text: string, sensitiveTexts: string[] = []) {
+  return sensitiveTexts
+    .filter(Boolean)
+    .reduce(
+      (result, secret) =>
+        result.split(secret).join(`[document text omitted, ${secret.length} characters]`),
+      text,
+    );
+}
+
 /**
  * Calls the OpenAI Responses API and records the request in public.llm_calls.
  * Returns the untouched Response, so callers read it exactly as before.
@@ -62,7 +75,7 @@ export async function openaiResponses(
     offering_id: context.offeringId && UUID.test(context.offeringId) ? context.offeringId : null,
     model,
     system_prompt: textFor(input, "system"),
-    user_prompt: textFor(input, "user"),
+    user_prompt: redact(textFor(input, "user"), context.sensitiveTexts),
     request_params: params,
   };
 

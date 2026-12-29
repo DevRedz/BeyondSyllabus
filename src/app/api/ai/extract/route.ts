@@ -6,6 +6,7 @@ import { createClient } from "../../../../lib/supabase/server";
 import { getTargetRoleError, normalizeTargetRole } from "../../../../lib/target-role";
 import { getOfferingYearError } from "../../../../lib/offering-year";
 import { openaiResponses } from "../../../../lib/llm-log";
+import { getAiModel, getAiModelOptions } from "../../../../lib/ai-model";
 
 export const runtime = "nodejs";
 
@@ -165,7 +166,7 @@ export async function POST(request: NextRequest) {
   if (targetRoleError) {
     return NextResponse.json({ error: targetRoleError }, { status: 400 });
   }
-  const model = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
+  const model = getAiModel();
   if (targetRole) {
     let roleValidationResponse: Response;
     try {
@@ -174,6 +175,7 @@ export async function POST(request: NextRequest) {
         apiKey,
         {
           model,
+          ...getAiModelOptions(model),
           max_output_tokens: 80,
           text: {
             format: {
@@ -362,6 +364,7 @@ export async function POST(request: NextRequest) {
     apiKey,
     {
       model,
+      ...getAiModelOptions(model),
       text: {
         format: {
           type: "json_schema",
